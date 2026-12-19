@@ -32,8 +32,10 @@ def load_csv(path: Path):
 def main():
     errors = []
 
-    receipts = load_csv(REPO / "docs/UPLOAD_RECEIPT_2026-12-20.csv") + load_csv(
-        REPO / "docs/UPLOAD_RECEIPT_DS019_2026-12-20.csv"
+    receipts = (
+        load_csv(REPO / "docs/UPLOAD_RECEIPT_2026-12-20.csv")
+        + load_csv(REPO / "docs/UPLOAD_RECEIPT_DS019_2026-12-20.csv")
+        + load_csv(REPO / "docs/UPLOAD_RECEIPT_ISSUE002_2026-12-20.csv")
     )
     rcpt_by_id = {r["drive_file_id"]: int(r["bytes"]) for r in receipts}
     rcpt_by_cat = {}
@@ -42,8 +44,8 @@ def main():
 
     # 1. ARTIFACTS_INDEX.csv check
     artifacts = load_csv(REPO / "docs/ARTIFACTS_INDEX.csv")
-    if len(artifacts) != 19:
-        errors.append(f"ARTIFACTS_INDEX expected 19 rows, got {len(artifacts)}")
+    if len(artifacts) != 23:
+        errors.append(f"ARTIFACTS_INDEX expected 23 rows, got {len(artifacts)}")
     for a in artifacts:
         fid = a["drive_file_id"]
         if len(a["sha256_full"]) != 64:
@@ -89,6 +91,18 @@ def main():
         "DS-018": (
             f"{sum(int(r['bytes']) for r in rcpt_by_cat['03_manuals_and_notes']) / MIB:.2f}",
             f"{sum(int(r['bytes']) for r in rcpt_by_cat['03_manuals_and_notes']) / MIB:.2f}",
+        ),
+        "DS-020": (
+            f"{sum(int(r['bytes']) for r in rcpt_by_cat['20261214_thesis_v11_指導確認']) / MIB:.2f}",
+            f"{sum(int(r['bytes']) for r in rcpt_by_cat['20261214_thesis_v11_指導確認']) / MIB:.2f}",
+        ),
+        "DS-021": (
+            f"{(manifest_raw['20261121_B_全ログ解析_full.zip'] + [int(r['bytes']) for r in rcpt_by_cat['20261121_B_full_analysis'] if r['file']=='先生向け_B版の制御とモータ配分.pdf'][0]) / MIB:.2f}",
+            f"{sum(int(r['bytes']) for r in rcpt_by_cat['20261121_B_full_analysis'] if not r['file'].endswith('MANIFEST.csv')) / MIB:.2f}",
+        ),
+        "DS-022": (
+            f"{(manifest_raw['VU200_R6_full_20261216.zip'] + [int(r['bytes']) for r in rcpt_by_cat['2026-12-16_vu200_R6_latest'] if r['file']=='VU200_R6_B_巻取軸と止水_最終購入表付.zip'][0]) / MIB:.2f}",
+            f"{sum(int(r['bytes']) for r in rcpt_by_cat['2026-12-16_vu200_R6_latest'] if not r['file'].endswith('MANIFEST.csv')) / MIB:.2f}",
         ),
     }
 

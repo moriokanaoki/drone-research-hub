@@ -5,11 +5,9 @@
 ---
 
 ## Phase 1：データ保全の完全化（最優先）
-1. **`ISSUE-002` の解消（PCローカル重要成果物の Google Drive 退避）**
-   - 本人承認のもと、PCローカル `.codex/visualizations/2026/10/07/01a11567-.../` にある以下の最新成果物を **原本を動かさずにコピーして** Google Drive（`Drone_Research_Master`）へ追加し、新規 `DS-ID`（`DS-020`〜）を採番する：
-     - 修士論文 `v11` 一式（Word / PDF / 根拠資料ZIP / 指導所見）＋ `v10` 精査記録
-     - `20261121_B_全ログ解析/`（11/21実機ログ詳細解析PDF・HTML・CSV）＋ `v18_ab_20261121/`
-     - `VU200 R2〜R6`（最新 `20261216_vu200_R6` 含む）および `reel_drone_integration/`
+1. **`ISSUE-002` の主要3群退避【完了：`DS-020`〜`DS-022`】**
+   - PCローカル原本無変更のまま、最新修士論文 `v11` 一式（`DS-020`）、`20261121_B_全ログ解析`（`DS-021`）、`VU200 R6` 最新設計一式（`DS-022`）を Google Drive へコピー退避・全15件バイト一致照合・完全64桁SHA-256記録まで完了。
+   - 残る過去版（`master_thesis_v01`〜`v07`、`VU200 R2〜R5`、`reel_drone_integration/`、`tmp` 3.01 GiB）の追加退避・整理は本人判断のもと後日実施。
 2. **本 PR（`docs/research-management-hub-v2`）のレビュー・マージ**
    - ChatGPT Pro および Codex によるレビューを受け、`main` へマージする。
 

@@ -8,7 +8,9 @@
 ## 1. 現行最新版の特定結果と「現行版」の判断根拠
 
 ### 現行最新版：**修士論文 v11（指導確認用／2026-12-14 作成）**
-- **所在（PCローカルのみ・Google Drive 未移行：`ISSUE-002`）**:  
+- **Google Drive 保全先（`DS-020`・完全SHA-256／リモートバイト照合済）**:  
+  [20261214_thesis_v11_指導確認](https://drive.google.com/drive/folders/1zXhsk3DNj-zWAxUv0oEMf8KewPN3K_Hq)（証跡：[`docs/UPLOAD_RECEIPT_ISSUE002_2026-12-20.csv`](./docs/UPLOAD_RECEIPT_ISSUE002_2026-12-20.csv)）
+- **PCローカル原本（無変更・残置）**:  
   `C:\Users\naoki\.codex\visualizations\2026\10\07\01a11567-9b51-7df2-b9da-254988c424ce\outputs\20261214_thesis_v11_指導確認\`
 
 | 種別 | ファイル名 | 更新日時（JST） | バイト数（MiB） | SHA-256（先頭16桁） | 状態・備考 |
@@ -61,4 +63,4 @@
 | **修論 v09 巻取機構資料** | PCローカル `.../outputs/20261214_thesis_reel_v09/卓上巻取機構の設計・検証資料.zip`（40.36 MiB） | v09/v10 旧原稿4件は ChatGPT 非公開ライブラリへ退避済（`NOKIMO_退避目次と復元手順_第2版_20261216.txt` 記載） |
 | **修論 v01〜v07 作業フォルダ・図表** | PCローカル `.codex/visualizations/2026/10/07/01a11567-.../master_thesis_v01` 〜 `v07_20261211_revision`、`thesis_gazebo_staging_20261211`、`thesis_reuse_reference_20261211` | 過去版・図表ソース一式（Google Drive 未移行） |
 | **旧サマリー・ポスター** | Google Drive `DS-016`（`master_thesis_project_summary_20260826.docx/.md`, `ぽすた.pdf`, M1中間発表質問シート） | 2026年6月〜8月時点の中間成果物 |
-| **VU200 最新設計（R2〜R6）** | PCローカル `.../outputs/20261216_vu200_R6`・`VU200_R6_B_巻取軸と止水_最終購入表付.zip` 等（`DS-015` は 12/02 時点版） | 次フェーズで Google Drive 退避対象（`ISSUE-002`） |
+| **VU200 最新設計（R2〜R6）** | **R6 は Google Drive `DS-022`（[2026-12-16_vu200_R6_latest](https://drive.google.com/drive/folders/14QU4S6sW8sqkKbK8NQsxEkF-PYB2zdu4)）へ退避・照合済**（ローカル原本残置；R2〜R5 はPCローカル残置） | `DS-015` は 12/02 時点版、`DS-022` が 12/16 最新 R6 版 |
