@@ -1,0 +1,12 @@
+from pathlib import Path
+p=Path('work/build_m6compact.py')
+s=p.read_text(encoding='utf-8-sig')
+s=s.replace('BOLT_RADIUS = 126.0','BOLT_RADIUS = 128.5\nCAP_BOLT_RADIUS = 126.0\nOUTER_SEAT_OD = 20.0')
+s=s.replace('CAP_POINTS = [(BOLT_RADIUS*cos(radians(a)),BOLT_RADIUS*sin(radians(a)))','CAP_POINTS = [(CAP_BOLT_RADIUS*cos(radians(a)),CAP_BOLT_RADIUS*sin(radians(a)))')
+s=s.replace('90,0,18,21.5','90,0,18,24')
+s=s.replace('compact OD290 socket217_2','compact socket217_2')
+s=s.replace('ring(SEAT_OD/2,3.3,-2,0)','ring(OUTER_SEAT_OD/2,3.3,-2,0)')
+p.write_text(s,encoding='utf-8')
+p=Path('work/verify_m6_dimensions.py')
+s=p.read_text(encoding='utf-8-sig').replace('witness=ring(12,3.4,bottom,top)','witness=ring(10 if bottom==0 else 12,3.4,bottom,top)')
+p.write_text(s,encoding='utf-8')

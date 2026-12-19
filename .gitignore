@@ -1,0 +1,40 @@
+# 大容量フライトログ・バイナリデータ（Google Drive側で管理する）
+*.tlog
+*.tlog.raw
+*.rlog
+*.bin
+*.BIN
+*.ulg
+*.bag
+*.mcap
+*.mp4
+*.mov
+*.avi
+*.gif
+*.zip
+*.tar
+*.tar.gz
+*.7z
+*.rar
+
+# CAD / 3Dプリント大容量ファイル（Google Drive側で管理する）
+*.f3d
+*.f3z
+*.step
+*.stp
+*.stl
+*.3mf
+*.glb
+*.gcode
+
+# 仮想環境・キャッシュ・OS生成物
+__pycache__/
+*.pyc
+.venv/
+venv/
+cadlibs/
+node_modules/
+.ipynb_checkpoints/
+.DS_Store
+Thumbs.db
+desktop.ini
