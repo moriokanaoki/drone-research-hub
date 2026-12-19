@@ -17,20 +17,31 @@
 
 ## リポジトリ構成
 
+最初に読む案内図は [`START_HERE.md`](./START_HERE.md) です。
+
 ```text
 drone-research-hub/
-├── README.md        ← このファイル（全体の見取り図）
-├── CATALOG.md       ← ★全データの目録（何がGoogle Driveのどこにあるか一覧）
-├── catalog.csv      ← プログラム・AI検索用の目録CSV
-├── AGENTS.md        ← ★Antigravity / ChatGPT Pro 共通の運用・レビュー・監視ルール
-├── GEMINI.md        ← Antigravity 固有ルール
-├── lab-notes/       ← ★研究記録・実験日誌（日付順）
-├── reviews/         ← AI同士の相互レビュー・監査レポート
-└── src/             ← 制御・解析・CAD生成コード
-    ├── lua/         ← ArduPilot Lua スクリプト
-    ├── params/      ← パラメータ・ウェイポイント
-    ├── analysis/    ← ログ解析・Gazebo検証スクリプト
-    └── cad_scripts/ ← VU200 水密容器 CAD生成スクリプト
+├── START_HERE.md        ← ★最初に開く案内図
+├── README.md            ← 全体地図・Google Driveリンク一覧
+├── RESEARCH_OVERVIEW.md ← 研究全体像（5領域）
+├── STATUS.md            ← 4段階（設計/実装/数値検証/実機検証）ステータス・ISSUE一覧
+├── ROADMAP.md           ← 優先アクション・今後の計画
+├── EXPERIMENTS.md       ← 実機試験（EXP-*）・数値検証（SIM-*）台帳
+├── THESIS_EVIDENCE.md   ← 最新修士論文（v11）の所在・判断根拠・根拠対応表
+├── DECISIONS.md         ← 設計・方式・運用の意思決定ログ（DEC-*）
+├── GLOSSARY.md          ← 用語集・ID体系（DS/EXP/SIM/DES/DEC/REV/ISSUE）
+├── CATALOG.md           ← ★データセット目録（閲覧用）
+├── catalog.csv          ← データセット目録（正本CSV）
+├── AGENTS.md            ← ★Antigravity / ChatGPT Pro・Codex 共通ルール
+├── GEMINI.md            ← Antigravity 固有ルール
+├── docs/                ← 証跡（ARTIFACTS_INDEX.csv / UPLOAD_RECEIPT / manifests）
+├── lab-notes/           ← ★研究記録・実験日誌（日付順）
+├── reviews/             ← AI同士の相互レビュー・監査レポート（REV-*）
+└── src/                 ← 制御・解析・CAD生成コード
+    ├── lua/             ← ArduPilot Lua スクリプト（※現在実機新規適用保留中）
+    ├── params/          ← パラメータ・ウェイポイント
+    ├── analysis/        ← ログ解析・Gazebo検証スクリプト
+    └── cad_scripts/     ← VU200 水密容器 CAD生成スクリプト
 ```
 
 ---
