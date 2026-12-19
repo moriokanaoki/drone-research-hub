@@ -28,9 +28,9 @@ Google Drive ルート：[Drone_Research_Master](https://drive.google.com/drive/
 | `DS-011` | 明日用_A-B_空中比較_20261121 ＋ Lua 2件 | A-B空中比較資料（ZIP内10件）＋直置き Lua 2件（`reference_both_immediate_30deg.lua`, `tilt15_both_immediate_30deg_diag.lua`） | 12 | 0.12 MiB | 0.05 MiB (ZIP+個別) | [02_desktop_experiments](https://drive.google.com/drive/folders/12qVePTUEC8oZY5o8JiwbpThZfEebqrAl) | `08fa110188d32460` | `OneDrive/デスクトップ/`（解放済） |
 | `DS-012` | Downloads・ホーム直下ログ＆パラメータ | 2026-02-07/08 `.tlog` (80 MiB), `home_mav.*`, `kakuninnsite.param`, `normal_Hexa*.lua`, `四角形*.waypoints` | 10 | 84.74 MiB | 84.74 MiB (個別) | [03_downloads_and_home_logs](https://drive.google.com/drive/folders/1Gjq5hBSldM1VhvTlfoOfCbt4Hehn0SdP) | — | `Downloads/` & `C:/Users/naoki/`（解放済） |
 
-> **Mission Planner 棚卸し件数との突合（2,213件 vs 2,198件 ＝ 差15件の内訳）**：
+> **Mission Planner 棚卸し件数との突合（2,213件 vs 2,198件 ＝ 差15件の内訳と処置）**：
 > - **4件**：`Mission Planner/` 直下の設定XML → `DS-007` としてバックアップ済み（かつPCにも残置）
-> - **11件**：`Mission Planner/logs/` 直下（機体別サブフォルダ外）にあった `.gpsbase` ファイル（合計約 0.5 MiB）。機体別フォルダ単位でZIP化したためアーカイブ対象外となった。フライトログ（`.tlog`/`.rlog`/`.bin`）の欠損は 0 件。
+> - **11件**：`Mission Planner/logs/` 直下（機体別サブフォルダ外）にあった `.gpsbase` ファイル（合計約 0.5 MiB）。機体別フォルダ単位でZIP化したため**アーカイブ対象外のまま、親フォルダ `Mission Planner/logs` 解放に伴いローカル削除**（※OneDrive 配下だったため Web 版 OneDrive のごみ箱に30日間保持の可能性あり）。フライトログ（`.tlog`/`.rlog`/`.bin`）の欠損は 0 件。
 
 ---
 
@@ -39,7 +39,7 @@ Google Drive ルート：[Drone_Research_Master](https://drive.google.com/drive/
 | ID | データセット名 | 内容概要 | 論理件数 | 元サイズ | 保管サイズ・形式 | Google Drive フォルダ | SHA-256（先頭16桁） | 元PCパス・状態 |
 | :--- | :--- | :--- | ---: | ---: | :--- | :--- | :--- | :--- |
 | `DS-013` | 2026-06-10 Hexa / Tilt15 解析 | binlog経路誤差解析、10m四角形ミッション比較、ポスター用図表一式（※主要Pythonスクリプトは `src/analysis/2026-06-10_hexa_tilt15/` にも同期済） | 328 | 96.28 MiB | 22.16 MiB (ZIP) | [2026-06-10_hexa_tilt15_analysis](https://drive.google.com/drive/folders/1WkbTSX0dl42gNmde7EQrrNOq8b5U3CEV) | `64f9cf9abc58d3d3` | `Documents/Codex/2026-06-10/txt`（解放済） |
-| `DS-014` | 2026-11-24 空水ブイ・深度センサ・Gazebo統合 | 個別成果物10件（HTML/動画/手順書/既存配布ZIP 4件）＋ `work` 全ファイルZIP（2,138件、WSL由来の壊れた `sonar` リンク5件のみ除外） | 2,148 | 165.34 MiB | 86.47 MiB (個別10+ZIP) | [2026-11-24_buoy_aircraft_depth_gazebo](https://drive.google.com/drive/folders/1kmI12P1YVXE9M6OKUQL6z0gHMm_Qz35j) | `b7c4f7c9ec7ee2bc` | `Documents/Codex/2026-11-24/new-chat`（解放済） |
+| `DS-014` | 2026-11-24 空水ブイ・深度センサ・Gazebo統合 | 個別成果物10件（HTML/動画/手順書/既存配布ZIP 4件）＋ `work` 全ファイルZIP（2,138件、WSL由来の壊れた `sonar` リンク5件のみ除外） | 2,148 | 165.33 MiB | 86.46 MiB (個別10+ZIP) | [2026-11-24_buoy_aircraft_depth_gazebo](https://drive.google.com/drive/folders/1kmI12P1YVXE9M6OKUQL6z0gHMm_Qz35j) | `b7c4f7c9ec7ee2bc` | `Documents/Codex/2026-11-24/new-chat`（解放済） |
 | `DS-015` | 2026-12-02 VU200 水密容器 CAD＆購入一覧 | `outputs` ZIP（27件）＋ `work` スクリプトZIP（54件、`cadlibs/` 1.15 GiB除外）＋ 閲覧用Excel/PNG直置き7件（※7件は `outputs` ZIPと同一原本のプレビュー用複製） | 81 | 45.64 MiB | 11.16 MiB (ZIP 2+プレビュー7) | [2026-12-02_vu200_waterproof_enclosure](https://drive.google.com/drive/folders/1AJFGNTjfd5v1xUH-Dv0Kpn8tGE3kv5hT) | outputs: `f42ad1bf6ce800ad`<br>work: `87329579effacab9` | `Documents/Codex/2026-12-02/...`（解放済） |
 
 ---
@@ -48,9 +48,9 @@ Google Drive ルート：[Drone_Research_Master](https://drive.google.com/drive/
 
 | ID | データセット名 | 内容概要 | 論理件数 | 元サイズ | 保管サイズ・形式 | Google Drive フォルダ | 証跡 | 元PCパス・状態 |
 | :--- | :--- | :--- | ---: | ---: | :--- | :--- | :--- | :--- |
-| `DS-016` | 修論チェック・NOKIMO退避目次・発表資料 | `Fitz_修論*`, `NOKIMO_退避目次と復元手順`（第1・第2版）, `master_thesis_project_summary_20260826`, M1中間発表シート, `ぽすた.pdf`, `Arducopter-stamp用.docx` | 12 | 1.25 MiB | 1.25 MiB (個別) | [01_thesis_and_nokimo](https://drive.google.com/drive/folders/1-QJt0hm6BSenfsKygEqmpnmZa-XWkdzB) | `UPLOAD_RECEIPT_2026-12-20.csv` | `NOKIMO_研究データ退避/` 2件のみPC残置、他は解放済 |
-| `DS-017` | CAD・3Dプリントモデル集 | `クアッドプレーン1.f3d`, `ドローン_ジョイント.f3z`, `アタッチメント.f3d/.stl`, `クランプ20260911.stl/.gcode`, `drone_frame_mesh_for_reel.3mf`, `reel_assembled.glb` | 8 | 16.71 MiB | 16.71 MiB (個別) | [02_cad_and_3d_models](https://drive.google.com/drive/folders/140nPOBi33hCVjTby3i9QBYocGEsyHs0F) | `UPLOAD_RECEIPT_2026-12-20.csv` | `Downloads/`（解放済） |
-| `DS-018` | 各種マニュアル・メモ・参考動画 | `buoy-aircraft-air-water-guide.pdf`, `buoy-aircraft-wiring-guide.pdf`, `1. Gazebo起動.txt`, `BLHeli Instruction.pdf`, `EMAX_BLHeli_日本語訳.docx`, `水密容器_購入希望品一覧.xlsx`, Gitコマンドメモ, 画面録画MP4 | 8 | 24.36 MiB | 24.36 MiB (個別) | [03_manuals_and_notes](https://drive.google.com/drive/folders/1b1YmR9iOalz9JZ3PGgXAgGG1B_drAKvF) | `UPLOAD_RECEIPT_2026-12-20.csv` | `OneDrive/ドキュメント/` PDF 2件残置、他は解放済 |
+| `DS-016` | 修論チェック・NOKIMO退避目次・発表資料 | `Fitz_修論*`, `NOKIMO_退避目次と復元手順`（第1・第2版）, `master_thesis_project_summary_20260826`, M1中間発表シート, `ぽすた.pdf`, `Arducopter-stamp用.docx` | 12 | 1.26 MiB | 1.26 MiB (個別) | [01_thesis_and_nokimo](https://drive.google.com/drive/folders/1-QJt0hm6BSenfsKygEqmpnmZa-XWkdzB) | `UPLOAD_RECEIPT_2026-12-20.csv` | `NOKIMO_研究データ退避/` 2件のみPC残置、他は解放済 |
+| `DS-017` | CAD・3Dプリントモデル集 | `クアッドプレーン1.f3d`, `ドローン_ジョイント.f3z`, `アタッチメント.f3d/.stl`, `クランプ20260911.stl/.gcode`, `drone_frame_mesh_for_reel.3mf`, `reel_assembled.glb` | 8 | 16.72 MiB | 16.72 MiB (個別) | [02_cad_and_3d_models](https://drive.google.com/drive/folders/140nPOBi33hCVjTby3i9QBYocGEsyHs0F) | `UPLOAD_RECEIPT_2026-12-20.csv` | `Downloads/`（解放済） |
+| `DS-018` | 各種マニュアル・メモ・参考動画 | `buoy-aircraft-air-water-guide.pdf`, `buoy-aircraft-wiring-guide.pdf`, `1. Gazebo起動.txt`, `BLHeli Instruction.pdf`, `EMAX_BLHeli_日本語訳.docx`, `水密容器_購入希望品一覧.xlsx`, Gitコマンドメモ, 画面録画MP4 | 8 | 24.35 MiB | 24.35 MiB (個別) | [03_manuals_and_notes](https://drive.google.com/drive/folders/1b1YmR9iOalz9JZ3PGgXAgGG1B_drAKvF) | `UPLOAD_RECEIPT_2026-12-20.csv` | `OneDrive/ドキュメント/` PDF 2件残置、他は解放済 |
 
 ---
 

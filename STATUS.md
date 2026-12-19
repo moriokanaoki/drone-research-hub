@@ -30,3 +30,4 @@
 | `ISSUE-003` | 高 | `DS-019`（`ubuntu_backup_20260511.tar`）の隔離環境での `wsl --import` 復元試験が未実施 | 未実施 |
 | `ISSUE-004` | 中 | PC版 Google ドライブ（`G:`）が 5TB アカウント（`pmma.c19504@gmail.com`）と別アカウントでログイン中の可能性 | 未確認（本人確認待ち） |
 | `ISSUE-005` | 中 | `src/analysis/` に含まれる能動操作スクリプト（`run_normal_hexa_3min.py`, `run_tilt15_precision_auto_test.py` 等）の隔離フォルダ分離と安全ガード追加 | 未着手 |
+| `ISSUE-006` | 低 | 初回パターンA受領表（`UPLOAD_RECEIPT_2026-12-20.csv`）の個別非アーカイブファイルの完全SHA-256・検証日時補完（全19アーカイブZIP/TARは `docs/ARTIFACTS_INDEX.csv` で完全SHA-256追跡済） | 既知・新規移行から新基準適用 |
