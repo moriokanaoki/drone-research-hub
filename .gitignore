@@ -1,31 +1,74 @@
-# 大容量フライトログ・バイナリデータ（Google Drive側で管理する）
+# 大容量フライトログ・バイナリデータ（Google Drive側で管理する / Linux大文字小文字両対応）
 *.tlog
+*.TLOG
 *.tlog.raw
+*.TLOG.RAW
 *.rlog
+*.RLOG
 *.bin
 *.BIN
 *.ulg
+*.ULG
 *.bag
+*.BAG
 *.mcap
+*.MCAP
 *.mp4
+*.MP4
 *.mov
+*.MOV
 *.avi
+*.AVI
 *.gif
+*.GIF
 *.zip
+*.ZIP
 *.tar
+*.TAR
 *.tar.gz
+*.TAR.GZ
+*.gz
+*.GZ
 *.7z
+*.7Z
 *.rar
+*.RAR
 
 # CAD / 3Dプリント大容量ファイル（Google Drive側で管理する）
 *.f3d
+*.F3D
 *.f3z
+*.F3Z
 *.step
+*.STEP
 *.stp
+*.STP
 *.stl
+*.STL
 *.3mf
+*.3MF
 *.glb
+*.GLB
 *.gcode
+*.GCODE
+
+# PDF / Office / 画像（大容量・原本はGoogle Drive側で管理する）
+*.pdf
+*.PDF
+*.docx
+*.DOCX
+*.doc
+*.DOC
+*.xlsx
+*.XLSX
+*.pptx
+*.PPTX
+*.png
+*.PNG
+*.jpg
+*.JPG
+*.jpeg
+*.JPEG
 
 # 仮想環境・キャッシュ・OS生成物
 __pycache__/
