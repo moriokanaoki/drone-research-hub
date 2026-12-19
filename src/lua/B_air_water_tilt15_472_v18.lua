@@ -1,0 +1,737 @@
+-- Compact layout: executable code lines match the full v18 reference.
+-- AIR/WATER Tilt15 | ArduCopter4.7.2 fb773567 | v18 yaw-damping candidate
+-- Experimental AIR moment-decoupled XY; WATER and safety gates retained.
+-- RC9: LOW=LEAN, HIGH=LEVEL. RC10: LOW=WATER, MID=STOP, HIGH=AIR.
+-- MAIN1..6=Script1..6; virtual Motor1..6=SERVO9..14.
+-- STAGE0=neutral, STAGE1=single motor bench, STAGE2=commissioning candidate.
+-- Install this file alone; regenerate FC checksums after replacement.
+
+-- 1. Firmware / arming checks
+assert(FWVersion:major() == 4 and FWVersion:minor() == 7 and FWVersion:patch() == 2, 'AW requires ArduCopter 4.7.2')
+assert(string.sub(FWVersion:hash(), 1, 8) == 'fb773567', 'AW requires audited fb773567 firmware')
+assert(not arming:is_armed(), "Tilt15: initialize only while disarmed")
+local auth_id = assert(arming:get_aux_auth_id(), 'AW no auxiliary arming-check slot')
+arming:set_aux_auth_failed(auth_id, 'AW: initialization pending')
+assert(param:get("FRAME_CLASS") == 16, "Tilt15 requires FRAME_CLASS=16")
+assert(param:get("FRAME_TYPE") == 1, "Tilt15 requires FRAME_TYPE=1")
+assert(param:get("FSTRATE_ENABLE") == 0, "Tilt15 switch requires FSTRATE_ENABLE=0")
+
+-- 2. Routing / angle limits
+local motor_counts = {0, 0, 0, 0, 0, 0}
+for channel = 1, 32 do
+  local servo_fn = param:get("SERVO" .. channel .. "_FUNCTION")
+  if servo_fn and servo_fn >= 33 and servo_fn <= 38 then
+    motor_counts[servo_fn - 32] = motor_counts[servo_fn - 32] + 1
+  end
+end
+for motor = 1, 6 do
+  assert(motor_counts[motor] == 1, "Tilt15 requires exactly one output for Motor" .. motor)
+end
+assert(param:get("ATC_ANGLE_MAX") == 30, "Tilt15 direct XY requires ATC_ANGLE_MAX=30")
+local loiter_limit = param:get("LOIT_ANG_MAX")
+assert(loiter_limit and loiter_limit > 0 and loiter_limit <= 30,
+  "Tilt15 direct XY requires LOIT_ANG_MAX in (0,30]")
+
+-- 3. AIR settings and fixed motor layout
+local sqrt3 = math.sqrt(3)
+local tilt_rad = math.rad(15)
+local AIR_XY_GAIN = 4.2
+local AIR_ATT_GAIN = 0.6
+local AIR_ATT_GAIN_HIGH = 1.2
+local ATT_GAIN_SLEW_RATE = .05
+local HANDOFF_RATE = 20
+local XY_TIME_CONSTANT, XY_SLEW_RATE = 0.1, 1.8
+local THRUST_RESERVE = .03
+local OBSERVER_UP, OBSERVER_XY = .6, .75
+local layout = {
+  {90, -1, 2, 1, 0},
+  {-90, 1, 5, 1, 0},
+  {-30, -1, 6, -0.5, -sqrt3 / 2},
+  {150, 1, 3, -0.5, -sqrt3 / 2},
+  {30, 1, 1, -0.5, sqrt3 / 2},
+  {-150, -1, 4, -0.5, sqrt3 / 2},
+}
+-- S3 fix: Motors_6DoF:add_motor / init(6) is deferred into init_runtime()
+-- after all parameter, RC, and SERVO routing assertions pass.
+-- BEGIN NUMERICAL CORE
+local Control = (function()
+  local Core = {}
+  function Core.lean_gain(collective, band)
+    local bounded = math.max(-1, math.min(1, collective / band))
+    return bounded * (1.5 - .5 * bounded * bounded)
+  end
+  function Core.slew(previous, target, max_step)
+    return previous + math.max(-max_step, math.min(max_step, target - previous))
+  end
+  function Core.clip(value, lo, hi) return math.max(lo, math.min(hi, value)) end
+  function Core.finite(value)
+    return type(value) == 'number' and value == value and math.abs(value) < math.huge
+  end
+  function Core.dead(value, deadband)
+    if math.abs(value) <= deadband then return 0 end
+    return (value > 0 and 1 or -1) * (math.abs(value) - deadband) / (1 - deadband)
+  end
+  function Core.throttle(pwm, rc_min, rc_max, reversed)
+    local throttle = Core.clip((pwm - rc_min) / (rc_max - rc_min), 0, 1)
+    return reversed == 1 and 1 - throttle or throttle
+  end
+  -- AM32 PWM: db uses EEPROM units; output uses microseconds.
+  function Core.pwm(drive, pwm_min, pwm_max, neutral, db)
+    drive = Core.clip(drive, -1, 1)
+    if math.abs(drive) < .000001 then return neutral end
+    local am32_input, pwm_out
+    if drive > 0 then
+      am32_input = 1000 + 2 * db + (1000 - 2 * db) * drive
+      pwm_out = neutral + 1 + (am32_input - 1001) * (pwm_max - neutral - 1) / 999
+    else
+      am32_input = (1000 - 2 * db) * (1 + drive)
+      pwm_out = pwm_min + am32_input * (neutral - pwm_min) / 1000
+    end
+    return math.floor(Core.clip(pwm_out, pwm_min, pwm_max) + .5)
+  end
+  function Core.new()
+    return {
+      env = 0, engaged = false, ready = false, qualified = -1, dwell = 0, last = -1, failed = false, yaw = nil
+    }
+  end
+  function Core.switch(state, position, throttle, rc_ok, dt)
+    if not rc_ok then
+      state.ready = false
+      state.engaged = false
+      state.qualified = -1
+      state.dwell = 0
+      state.last = -1
+      state.failed = true
+      state.rt = nil
+      state.pt = nil
+      return false
+    end
+    if state.failed then
+      if position ~= 1 or not (throttle <= .04 or math.abs(throttle - .5) <= .04) then
+        state.last = position
+        return false
+      end
+      state.failed = false
+    end
+    local env_changed = false
+    if position == 1 then
+      state.engaged = false
+      state.rt = nil
+      state.pt = nil
+      local destination = throttle <= .04 and 0 or math.abs(throttle - .5) <= .04 and 1 or -1
+      state.dwell = destination >= 0 and destination == state.qualified and state.dwell + math.min(dt, .05) or 0
+      state.qualified = destination
+      state.ready = state.dwell >= .5
+    else
+      local destination = position == 0 and 1 or 0
+      local at_neutral = destination == 1 and math.abs(throttle - .5) <= .04
+        or destination == 0 and throttle <= .04
+      if state.last == 1 and state.ready and at_neutral and destination == state.qualified then
+        env_changed = destination ~= state.env
+        state.env = destination
+        state.engaged = true
+        state.yaw = nil
+      elseif destination ~= state.env then
+        state.engaged = false
+      end
+      state.ready = false
+      state.dwell = 0
+    end
+    state.last = position
+    return env_changed
+  end
+  -- WATER inverse: FRD geometry -> [Mx,My,Mz,Up,Forward,Right].
+  function Core.inverse(layout, arm, height, torque_ratio, max_force)
+    local aug = {}
+    for row = 1, 6 do
+      aug[row] = {}
+      for motor = 1, 12 do
+        aug[row][motor] = motor == row + 6 and 1 or 0
+      end
+    end
+    local sin15, cos15 = math.sin(math.rad(15)), math.cos(math.rad(15))
+    for motor, m in ipairs(layout) do
+      local x, y = arm * math.cos(math.rad(m[1])), arm * math.sin(math.rad(m[1]))
+      local axis_x, axis_y, axis_z = sin15 * m[4], sin15 * m[5], -cos15
+      local value = {
+        y * axis_z + height * axis_y, -height * axis_x - x * axis_z,
+        x * axis_y - y * axis_x - m[2] * torque_ratio * axis_z, -axis_z, axis_x, axis_y
+      }
+      value[1] = value[1] - m[2] * torque_ratio * axis_x
+      value[2] = value[2] - m[2] * torque_ratio * axis_y
+      for row = 1, 6 do
+        aug[row][motor] = max_force * value[row]
+      end
+    end
+    for col = 1, 6 do
+      local pivot = col
+      for row = col + 1, 6 do
+        if math.abs(aug[row][col]) > math.abs(aug[pivot][col]) then pivot = row end
+      end
+      assert(math.abs(aug[pivot][col]) > 1e-8, 'AW singular allocation matrix')
+      aug[col], aug[pivot] = aug[pivot], aug[col]
+      local value = aug[col][col]
+      for k = 1, 12 do
+        aug[col][k] = aug[col][k] / value
+      end
+      for row = 1, 6 do
+        if row ~= col then
+          local factor = aug[row][col]
+          for k = 1, 12 do
+            aug[row][k] = aug[row][k] - factor * aug[col][k]
+          end
+        end
+      end
+    end
+    local inverse = {}
+    for motor = 1, 6 do
+      inverse[motor] = {}
+      for row = 1, 6 do
+        inverse[motor][row] = aug[motor][row + 6]
+      end
+    end
+    return inverse
+  end
+  function Core.air_basis(inverse, max_force)
+    local b = {f = {}, l = {}}
+    local scale = 3 * math.sin(math.rad(15)) * max_force
+    for i = 1, 6 do
+      b.f[i], b.l[i] = inverse[i][5] * scale, inverse[i][6] * scale
+      assert(Core.finite(b.f[i]) and Core.finite(b.l[i]), 'AIR invalid geometry basis')
+    end
+    return b
+  end
+  function Core.allocate(inverse, wrench)
+    local commands, largest = {}, 1
+    for motor = 1, 6 do
+      local force = 0
+      for axis = 1, 6 do
+        force = force + inverse[motor][axis] * wrench[axis]
+      end
+      assert(Core.finite(force), 'AW nonfinite wrench')
+      commands[motor] = force
+      largest = math.max(largest, math.abs(force))
+    end
+    for motor = 1, 6 do
+      commands[motor] = commands[motor] / largest
+    end
+    return commands, 1 / largest
+  end
+  function Core.water(state, inverse, cfg, throttle, roll_in, pitch_in,
+    yaw_in, roll_rad, pitch_rad, yaw_rad, roll_rate, pitch_rate, yaw_rate, level_mode, dt)
+    state.yaw = state.yaw or yaw_rad
+    state.yaw = state.yaw + Core.clip(yaw_in, -1, 1) * cfg.YRATE * dt
+    local yaw_error = math.atan(math.sin(state.yaw - yaw_rad), math.cos(state.yaw - yaw_rad))
+    local collective = Core.dead(2 * throttle - 1, .08)
+    local lean_gain = Core.lean_gain(collective, cfg.LBLEND)
+    local angle_limit = math.rad(cfg.WANG)
+    local roll_target = level_mode and 0 or Core.clip(roll_in, -1, 1) * angle_limit * lean_gain
+    local pitch_target = level_mode and 0 or Core.clip(pitch_in, -1, 1) * angle_limit * lean_gain
+    local max_step = math.rad(cfg.LRATE) * dt
+    state.rt = Core.slew(state.rt or Core.clip(roll_rad, -angle_limit, angle_limit), roll_target, max_step)
+    state.pt = Core.slew(state.pt or Core.clip(pitch_rad, -angle_limit, angle_limit), pitch_target, max_step)
+    state.up = cfg.UPMAX * collective
+    state.gain = lean_gain
+    local wrench = {
+      cfg.RPKP * (state.rt - roll_rad) - cfg.RPKD * roll_rate,
+      cfg.RPKP * (state.pt - pitch_rad) - cfg.RPKD * pitch_rate, cfg.YKP * yaw_error - cfg.YKD * yaw_rate,
+      state.up, level_mode and -pitch_in * cfg.XYMAX or 0, level_mode and roll_in * cfg.XYMAX or 0
+    }
+    return Core.allocate(inverse, wrench)
+  end
+  function Core.attitude_gain(hover, minimum, maximum)
+    assert(Core.finite(hover) and hover > 0 and hover < 1, 'AIR invalid hover estimate')
+    local fraction = Core.clip((hover - .30) / .30, 0, 1)
+    return minimum + (maximum - minimum) * fraction
+  end
+  function Core.air_allocate(defs, request, roll, pitch, gain, reserve, basis)
+    local T = Core.clip(request.t, 0, 1)
+    local margin = math.min(reserve, T * .2)
+    local collective_max = math.max(T, Core.clip(request.hover or .2, 0, .5))
+    local angle = math.sqrt(roll * roll + pitch * pitch)
+    local max_comp = math.rad(10)
+    if angle > max_comp then roll = roll * max_comp / angle; pitch = pitch * max_comp / angle end
+    local sr, cr, sp, cp = math.sin(roll), math.cos(roll), math.sin(pitch), math.cos(pitch)
+    local a, rp, yy, h = {}, {}, {}, {}
+    for i, d in ipairs(defs) do
+      a[i] = cp * cr + gain * ((basis and basis.f[i] or d[4]) * sp - (basis and basis.l[i] or d[5]) * sr * cp)
+      rp[i] = .5 * math.cos(math.rad(d[1] + 90)) * request.r +
+         math.cos(math.rad(d[1])) / math.sqrt(3) * request.p
+      yy[i] = .5 * d[2] * request.y
+      local fx, fy = request.f * T, request.l * T
+      local hx = cp * fx
+      local hy = sp * sr * fx + cr * fy
+      local hz = -sp * cr * fx + sr * fy
+      h[i] = gain * ((basis and basis.f[i] or d[4]) * hx + (basis and basis.l[i] or d[5]) * hy) + hz
+      assert(a[i] > .1, 'AIR invalid positive collective basis')
+    end
+    local function interval(s)
+      local lo, hi = 0, collective_max
+      for i = 1, 6 do
+        lo = math.max(lo,(margin - s * rp[i]) / a[i])
+        hi = math.min(hi,(1 - reserve - s * rp[i]) / a[i])
+      end
+      return lo, hi
+    end
+    local rp_scale = 1
+    local lo, hi = interval(1)
+    if lo > hi then
+      local low, high = 0, 1
+      for _ = 1, 14 do
+        local mid = (low + high) * .5
+        local l, u = interval(mid)
+        if l <= u then low = mid else high = mid end
+      end
+      rp_scale = low; lo, hi = interval(rp_scale)
+    end
+    local collective = Core.clip(T, math.max(0, lo), math.max(0, hi))
+    local out = {}
+    for i = 1, 6 do out[i] = a[i] * collective + rp[i] * rp_scale end
+    local function room(base, delta)
+      local s = 1
+      for i = 1, 6 do
+        if delta[i] > 1e-10 then s = math.min(s,(1 - reserve - base[i]) / delta[i])
+        elseif delta[i] < -1e-10 then s = math.min(s,(margin - base[i]) / delta[i]) end
+      end
+      return Core.clip(s, 0, 1)
+    end
+    local yaw_scale = room(out, yy)
+    for i = 1, 6 do out[i] = out[i] + yy[i] * yaw_scale end
+    local horizontal_scale = room(out, h)
+    for i = 1, 6 do
+      out[i] = Core.clip(out[i] + h[i] * horizontal_scale, 0, 1)
+      assert(Core.finite(out[i]), 'AIR nonfinite allocation')
+    end
+    return out, {u = collective, requested = T, rp = rp_scale, yaw = yaw_scale, xy = horizontal_scale, margin = margin}
+  end
+  function Core.air_pose(previous_r, previous_p, target_r, target_p, rate, dt)
+    local pn = math.sqrt(previous_r * previous_r + previous_p * previous_p)
+    if pn > 30 then previous_r = previous_r * 30 / pn; previous_p = previous_p * 30 / pn end
+    local n = math.sqrt(target_r * target_r + target_p * target_p)
+    if n > 30 then target_r = target_r * 30 / n; target_p = target_p * 30 / n end
+    local dr, dp = target_r - previous_r, target_p - previous_p
+    local dn = math.sqrt(dr * dr + dp * dp)
+    local scale = dn > 0 and math.min(1, rate * dt / dn) or 1
+    return previous_r + scale * dr, previous_p + scale * dp
+  end
+  function Core.air_actuator(thrust, spin_min, spin_max, expo)
+    local shaped
+    if math.abs(expo) < 1e-8 then shaped = thrust
+    else shaped = (expo - 1 + math.sqrt((1 - expo) ^ 2 + 4 * expo * thrust)) / (2 * expo) end
+    return spin_min + (spin_max - spin_min) * Core.clip(shaped, 0, 1)
+  end
+  return Core
+end)()
+-- END NUMERICAL CORE
+
+-- 5. AW parameter defaults
+local TABLE_KEY = 173
+assert(param:add_table(TABLE_KEY, 'AW_', 63), 'AW parameter table unavailable')
+local defaults = {
+  {'STAGE', 0}, {'TESTM', 0}, {'CONF', 0},
+  {'BCAP', .15}, {'ENV_CH', 10}, {'MODE_CH', 9},
+  {'RPKP', 1.5}, {'RPKD', .6}, {'YKP', .7},
+  {'YKD', .3}, {'UPMAX', 20}, {'XYMAX', 4},
+  {'WANG', 10}, {'YRATE', .3}, {'ARM', .42},
+  {'HGT', .05}, {'KQ', .02}, {'FMAX', 20}
+}
+for index = 1, 6 do
+  defaults[#defaults + 1] = {'LOW' .. index, 1006}
+  defaults[#defaults + 1] = {'HIGH' .. index, 2006}
+  defaults[#defaults + 1] = {'NEU' .. index, 1502}
+  defaults[#defaults + 1] = {'DB' .. index, 50}
+end
+defaults[#defaults + 1] = {'LRATE', 10}
+defaults[#defaults + 1] = {'LBLEND', .15}
+defaults[#defaults + 1] = {'RLOG', 0} -- Optional high-rate command/gyro evidence; no control effect.
+local params = {}
+for index, entry in ipairs(defaults) do
+  assert(param:add_param(TABLE_KEY, index, entry[1], entry[2]), 'AW parameter allocation failed')
+  params[entry[1]] = Parameter()
+  assert(params[entry[1]]:init('AW_' .. entry[1]), 'AW parameter bind failed')
+end
+local function get_param(name)
+  return params[name]:get()
+end
+local cfg = {}
+for _, entry in ipairs(defaults) do
+  cfg[entry[1]] = get_param(entry[1])
+end
+
+-- 6. Runtime initialization
+local function init_runtime()
+  assert(not arming:is_armed(), 'AW initialize only while disarmed')
+  for _, entry in ipairs(defaults) do
+    assert(Control.finite(cfg[entry[1]]), 'AW nonfinite parameter ' .. entry[1])
+  end
+  assert(cfg.RPKP > 0 and cfg.YKP > 0 and cfg.RPKD >= 0 and cfg.YKD >= 0, 'AW invalid attitude gains')
+  assert(cfg.UPMAX > 0 and cfg.XYMAX >= 0, 'AW invalid force limits')
+  assert(cfg.WANG > 0 and cfg.WANG <= 30 and cfg.YRATE > 0, 'AW invalid water angle/yaw limit')
+  assert(cfg.BCAP >= 0 and cfg.BCAP <= .2, 'AW invalid bench cap')
+  assert(cfg.ENV_CH == 10 and cfg.MODE_CH == 9, 'AW release requires RC10/RC9')
+  assert(param:get('RC10_OPTION') == 301 and param:get('RC9_OPTION') == 300, 'AW RC9_OPTION=300 RC10_OPTION=301 required')
+  assert(param:get('MOT_PWM_TYPE') == 0, 'AW requires normal PWM')
+  assert(param:get('MOT_PWM_MIN') == 1000 and param:get('MOT_PWM_MAX') == 2000, 'AW virtual motor range must be 1000..2000')
+  for index = 1, 6 do
+    assert(param:get('SERVO' .. index .. '_FUNCTION') == 93 + index, 'AW MAIN routing mismatch')
+    assert(param:get('SERVO' .. (index + 8) .. '_FUNCTION') == 32 + index, 'AW native motor routing mismatch')
+    assert(param:get('SERVO' .. index .. '_TRIM') == cfg['NEU' .. index], 'AW trim must equal ESC neutral')
+    assert(cfg['LOW' .. index] >= 750 and cfg['LOW' .. index] < cfg['NEU' .. index] - 100 and cfg['HIGH' .. index] > cfg['NEU' .. index] + 100
+      and cfg['HIGH' .. index] <= 2250, 'AW invalid endpoints')
+    assert(cfg['DB' .. index] >= 0 and cfg['DB' .. index] < 200, 'AW invalid ESC dead band')
+    SRV_Channels:set_output_scaled(93 + index, 0)
+  end
+  assert(cfg.ARM > .05 and cfg.ARM < 2 and cfg.HGT >= 0 and cfg.HGT < 1 and cfg.KQ >= 0 and cfg.KQ < 1
+    and cfg.FMAX > 1 and cfg.FMAX < 300, 'AW invalid geometry')
+  assert(cfg.RLOG == 0 or cfg.RLOG == 1, 'AW RLOG must be0 or1')
+  assert(cfg.LRATE > 0 and cfg.LRATE <= 30 and cfg.LBLEND >= .05 and cfg.LBLEND <= .5, 'AW invalid lean transition settings')
+  local inverse = Control.inverse(layout, cfg.ARM, cfg.HGT, cfg.KQ, cfg.FMAX)
+  local air_basis = Control.air_basis(inverse, cfg.FMAX)
+  local state = Control.new()
+  local air_fs_ready = false
+  local level_mode = false
+  local was_armed = false
+  local log_seq = 0
+  local last_log_ms = 0
+  local last_ms = millis():tofloat()
+  local stage = get_param('STAGE')
+  local test_motor = get_param('TESTM')
+  local confirmation = get_param('CONF')
+  local roll_rc = assert(rc:get_channel(param:get('RCMAP_ROLL')))
+  local pitch_rc = assert(rc:get_channel(param:get('RCMAP_PITCH')))
+  local yaw_rc = assert(rc:get_channel(param:get('RCMAP_YAW')))
+  local throttle_ch = param:get('RCMAP_THROTTLE')
+  local throttle_prefix = string.format('RC%d', throttle_ch)
+  local rc_min, rc_max, rc_reversed = param:get(throttle_prefix .. '_MIN'),
+  param:get(throttle_prefix .. '_MAX'), param:get(throttle_prefix .. '_REVERSED')
+  assert(rc_min and rc_max and rc_max - rc_min > 500
+    and (rc_reversed == 0 or rc_reversed == 1), 'AW invalid throttle calibration')
+  attitude_control:set_offset_roll_pitch(0, 0)
+  local roll_offset, pitch_offset, was_air_level = 0, 0, false
+  local air_pose_r, air_pose_p, air_f, air_l = 0, 0, 0, 0
+  local attitude_gain = AIR_ATT_GAIN
+  local hover_estimate = assert(param:get('MOT_THST_HOVER'), 'AIR missing hover estimate')
+  local gain_quiet_s = 0
+  local was_air_on = false
+  local handoff_active = false
+  local handoff_until = 0
+  local last_air_style, last_flight_mode = nil, nil
+  local air_diag = {u = 0, requested = 0, rp = 1, yaw = 1, xy = 1}
+  local air_guard = {}
+  for _, name in ipairs({'MOT_SPIN_MIN', 'MOT_SPIN_MAX', 'MOT_THST_EXPO', 'MOT_BAT_VOLT_MIN', 'MOT_BAT_VOLT_MAX', 'MOT_BAT_CURR_MAX', 'ATC_ANGLE_MAX'}) do
+    air_guard[name] = assert(param:get(name), 'AIR missing native setting')
+  end
+  assert(air_guard.MOT_BAT_VOLT_MIN == 0 and air_guard.MOT_BAT_VOLT_MAX == 0 and air_guard.MOT_BAT_CURR_MAX == 0,
+     'AIR v05 requires audited compensation settings')
+  for index, m in ipairs(layout) do
+    Motors_6DoF:add_motor(index - 1, 0.5 * math.cos(math.rad(m[1] + 90)),
+      math.cos(math.rad(m[1])) / sqrt3, 0.5 * m[2], OBSERVER_UP, OBSERVER_XY * m[4],
+      OBSERVER_XY * m[5], false, m[3])
+  end
+  assert(Motors_6DoF:init(6), "Tilt15: motor init failed")
+  local was_interlocked = false
+  local last_reason = -1
+  local fast_log_ok = true
+  local status_log_ok = true
+  local function fast_log(sequence, environment, level, outputs)
+    local gyro = ahrs:get_gyro()
+    logger:write('AWRT', 'Seq,Env,Lev,P1,P2,P3,P4,P5,P6,GX,GY,GZ',
+      'HBBHHHHHHfff', sequence, environment, level and 1 or 0,
+      outputs[1], outputs[2], outputs[3], outputs[4], outputs[5], outputs[6],
+      gyro:x(), gyro:y(), gyro:z())
+  end
+  local function status_log(out_on, thr, sc, nat_hov, g_tgt, rsn, rc_v, air_ho, outputs)
+    logger:write('AWST', 'Env,Lev,V,Ready,T,Scale,Seq', 'BBBBffH', state.env, level_mode and 1 or 0,
+      out_on and 1 or 0, state.ready and 1 or 0, thr, sc, log_seq)
+    logger:write('AWGN', 'Native,Est,Target,Gain', 'ffff', nat_hov, hover_estimate, g_tgt, attitude_gain)
+    logger:write('AWAL', 'Req,U,RP,Yaw,XY,F,L,NF,NL', 'fffffffff',
+      air_diag.requested, air_diag.u, air_diag.rp, air_diag.yaw, air_diag.xy,
+      air_f, air_l, motors:get_forward(), motors:get_lateral())
+    logger:write('AWAR', 'OR,OP,Trans', 'fff', roll_offset, pitch_offset, handoff_active and 1 or 0)
+    logger:write('AWCT', 'R,P,Y,RT,PT,Up,Gain', 'fffffff', roll_rc:norm_input_dz(), pitch_rc:norm_input_dz(),
+      yaw_rc:norm_input_dz(), state.rt or 0, state.pt or 0, state.up or 0, state.gain or 0)
+    logger:write('AWDG', 'Stage,Fault,RC,Hand,P1,P2,P3,P4,P5,P6', 'BBBBHHHHHH', stage,
+      rsn, rc_v and 1 or 0, air_ho and 1 or 0, outputs[1],
+      outputs[2], outputs[3], outputs[4], outputs[5], outputs[6])
+  end
+
+  -- 8. Periodic control (AIR100Hz; STOP/WATER/BENCH50Hz)
+  local function update()
+
+    -- 8.1 Permission and configuration
+    local now_ms = millis():tofloat()
+    local dt = (now_ms - last_ms) * .001
+    last_ms = now_ms
+    local armed = arming:is_armed()
+    local native_hover = assert(param:get('MOT_THST_HOVER'), 'AIR missing learned hover')
+    -- Local gain estimate only: never writes MOT_THST_HOVER or a native PID.
+    if not armed then
+      hover_estimate, gain_quiet_s = native_hover, 0
+    else
+      local mode = vehicle:get_mode()
+      local pwm = rc:get_pwm(throttle_ch)
+      local mid = pwm and math.abs(Control.throttle(pwm, rc_min, rc_max, rc_reversed) - .5) <= .04
+      local collective = motors:get_throttle()
+      local eligible = Control.finite(collective) and collective > .03 and was_air_on and not handoff_active and now_ms >= handoff_until + 1000
+        and rc:has_valid_input() and (mode == 0 or ((mode == 2 or mode == 5 or mode == 16) and mid))
+        and motors:get_spool_state() >= 2 and Control.finite(dt) and dt > 0 and dt <= .1
+      local velocity = eligible and ahrs:get_velocity_NED()
+      local r, p = ahrs:get_roll_rad(), ahrs:get_pitch_rad()
+      local gyro = ahrs:get_gyro()
+      eligible = velocity and Control.finite(velocity:z()) and math.abs(velocity:z()) < .15
+        and math.abs(r) < math.rad(35) and math.abs(p) < math.rad(35)
+        and Control.finite(gyro:x()) and Control.finite(gyro:y()) and Control.finite(gyro:z())
+        and math.abs(gyro:x()) < math.rad(20) and math.abs(gyro:y()) < math.rad(20)
+        and math.abs(gyro:z()) < math.rad(20)
+      gain_quiet_s = eligible and math.min(2, gain_quiet_s + dt) or 0
+      if gain_quiet_s >= 2 then
+        local sample = Control.clip(collective * math.cos(r) * math.cos(p), 0, 1)
+        hover_estimate = hover_estimate + dt / (5 + dt) * (sample - hover_estimate)
+      end
+    end
+    local hover_for_gain = hover_estimate
+    local gain_target = Control.attitude_gain(hover_for_gain, AIR_ATT_GAIN, AIR_ATT_GAIN_HIGH)
+    if not armed then
+      attitude_gain = gain_target
+    elseif Control.finite(dt) and dt > 0 and dt <= .1 then
+      attitude_gain = Control.slew(attitude_gain, gain_target, ATT_GAIN_SLEW_RATE * dt)
+    end
+    local interlocked = motors:get_interlock()
+    local interlock_dropped = armed and was_interlocked and not interlocked
+    was_interlocked = interlocked
+    local new_stage = get_param('STAGE')
+    local commissioning_changed = armed and (new_stage ~= stage or get_param('TESTM') ~= test_motor
+      or get_param('CONF') ~= confirmation)
+    if not armed then
+      stage = new_stage
+      test_motor = get_param('TESTM')
+      confirmation = get_param('CONF')
+    end
+    local config_ok = not commissioning_changed
+    for name, value in pairs(air_guard) do
+      if param:get(name) ~= value then config_ok = false end
+    end
+    for _, entry in ipairs(defaults) do
+      if entry[1] ~= 'STAGE' and entry[1] ~= 'TESTM' and entry[1] ~= 'CONF' and entry[1] ~= 'RLOG'
+        and get_param(entry[1]) ~= cfg[entry[1]] then
+        config_ok = false
+      end
+    end
+    local commissioned = (stage == 1 and test_motor >= 1 and test_motor <= 6
+      and test_motor % 1 == 0) or (stage == 2 and confirmation == 47215)
+    local reason = not config_ok and 7 or not commissioned and 1 or 0
+    if reason == 0 then
+      arming:set_aux_auth_passed(auth_id)
+    else
+      arming:set_aux_auth_failed(auth_id, reason == 7 and 'AW: configuration changed, disarm/reboot'
+        or 'AW: STAGE0 or commissioning incomplete')
+    end
+    if not armed and was_armed then
+      state = Control.new()
+      air_fs_ready = false
+    end
+    was_armed = armed
+
+    -- 8.2 Radio and AIR / STOP / WATER state
+    local throttle_pwm = rc:get_pwm(throttle_ch)
+    local sc_pwm = rc:get_pwm(10)
+    local sd_pwm = rc:get_pwm(9)
+    local rc_ok = rc:has_valid_input() and throttle_pwm and throttle_pwm >= rc_min - 30
+      and throttle_pwm <= rc_max + 30 and sc_pwm and sc_pwm >= 900
+      and sc_pwm <= 2100 and sd_pwm and sd_pwm >= 900 and sd_pwm <= 2100
+    local timing_ok = Control.finite(dt) and dt > 0 and dt <= .1
+    local throttle = throttle_pwm and Control.throttle(throttle_pwm, rc_min, rc_max, rc_reversed) or 0
+    local sc_position = sc_pwm and (sc_pwm < 1300 and 0 or sc_pwm > 1700 and 2 or 1) or -1
+    local estop = SRV_Channels:get_emergency_stop()
+    if estop or interlock_dropped or not timing_ok or not config_ok or not commissioned then
+      Control.switch(state, -1, throttle, false, 0)
+      air_fs_ready = false
+    else
+      if rc_ok and sc_position == 1 then air_fs_ready = false end
+      local env_changed = Control.switch(state, sc_position, throttle, not not rc_ok, dt)
+      if rc_ok and state.env == 0 and state.engaged and not state.failed then air_fs_ready = true end
+      if env_changed then gcs:send_text(6, state.env == 0 and 'AW: AIR' or 'AW: WATER') end
+    end
+
+    -- 8.3 Native failsafe and immediate SD selection
+    local air_handover = stage == 2 and armed and state.env == 0 and air_fs_ready
+      and (not rc_ok or state.failed)
+    if rc_ok and not air_handover then
+      if sd_pwm < 1300 then
+        level_mode = false
+      elseif sd_pwm > 1700 then
+        level_mode = true
+      end
+    end
+    if air_handover then level_mode = false end
+    local air_on = state.env == 0 and stage == 2 and armed and commissioned and config_ok and timing_ok and
+      not estop and ((rc_ok and state.engaged and not state.failed) or air_handover)
+    -- SD selection is immediate; only the handoff target is slew limited.
+    if air_on then
+      local native_mode = vehicle:get_mode()
+      if not was_air_on or last_air_style ~= level_mode or last_flight_mode ~= native_mode then
+        handoff_active = true
+        handoff_until = now_ms + 100
+      end
+      last_air_style, last_flight_mode = level_mode, native_mode
+      if not was_air_on then
+        air_pose_r = math.deg(ahrs:get_roll_rad())
+        air_pose_p = math.deg(ahrs:get_pitch_rad())
+        air_f, air_l = 0, 0
+      end
+      local latent_r = math.deg(math.asin(Control.clip(motors:get_lateral(), -1, 1)))
+      local latent_p = -math.deg(math.asin(Control.clip(motors:get_forward(), -1, 1)))
+      local wanted_r = level_mode and 0 or latent_r
+      local wanted_p = level_mode and 0 or latent_p
+      local target_norm = math.sqrt(wanted_r * wanted_r + wanted_p * wanted_p)
+      if target_norm > 30 then wanted_r = wanted_r * 30 / target_norm; wanted_p = wanted_p * 30 / target_norm end
+      if handoff_active then
+        air_pose_r, air_pose_p = Control.air_pose(air_pose_r, air_pose_p, wanted_r, wanted_p, HANDOFF_RATE, dt)
+        local gap = math.sqrt((wanted_r - air_pose_r) ^ 2 + (wanted_p - air_pose_p) ^ 2)
+        if now_ms >= handoff_until and gap < .001 then handoff_active = false end
+      else
+        air_pose_r, air_pose_p = wanted_r, wanted_p
+      end
+      local want_f = level_mode and motors:get_forward() or 0
+      local want_l = level_mode and motors:get_lateral() or 0
+      local alpha = dt / (XY_TIME_CONSTANT + dt)
+      air_f = Control.slew(air_f, air_f + (want_f - air_f) * alpha, XY_SLEW_RATE * dt)
+      air_l = Control.slew(air_l, air_l + (want_l - air_l) * alpha, XY_SLEW_RATE * dt)
+      roll_offset, pitch_offset = air_pose_r, air_pose_p
+      -- Steady LEAN uses native angle inputs directly, without a Lua round trip.
+      if not level_mode and not handoff_active then
+        air_pose_r = math.deg(ahrs:get_roll_rad())
+        air_pose_p = math.deg(ahrs:get_pitch_rad())
+        roll_offset, pitch_offset = 0, 0
+      end
+    else
+      roll_offset, pitch_offset = 0, 0
+      air_f, air_l = 0, 0
+      handoff_active = false
+      last_air_style, last_flight_mode = nil, nil
+    end
+    was_air_on = not not air_on
+    was_air_level = level_mode and air_on
+    local translation_enabled = air_on and (level_mode or handoff_active)
+    attitude_control:set_forward_enable(translation_enabled)
+    attitude_control:set_lateral_enable(translation_enabled)
+    attitude_control:set_offset_roll_pitch(roll_offset, pitch_offset)
+
+    -- 8.4 Output permission
+    local outputs_on = armed and interlocked and commissioned and config_ok
+      and timing_ok and not estop and ((rc_ok and state.engaged and not state.failed) or air_handover)
+    if state.env == 1 and vehicle:get_mode() ~= 0 then
+      outputs_on = false
+      reason = 5
+      Control.switch(state, -1, throttle, false, 0)
+    end
+    if not rc_ok and not air_handover then
+      outputs_on = false
+      reason = 3
+    end
+    if estop then
+      outputs_on = false
+      reason = 4
+    end
+    if not timing_ok then
+      outputs_on = false
+      reason = 6
+    end
+    if armed and not interlocked and reason == 0 then reason = 10 end
+    if outputs_on and state.env == 1 and not ahrs:healthy() then
+      outputs_on = false
+      reason = 8
+      Control.switch(state, -1, throttle, false, 0)
+    end
+
+    -- 8.5 BENCH / WATER / AIR commands
+    local commands, scale = {}, 1
+    if stage == 1 then
+      local bench_drive = outputs_on and (state.env == 1 and Control.dead(2 * throttle - 1,
+        .08) or throttle) or 0
+      bench_drive = bench_drive * Control.clip(cfg.BCAP, 0, .2)
+      for index = 1, 6 do
+        commands[index] = index == test_motor and bench_drive or 0
+      end
+    elseif outputs_on and state.env == 1 then
+      local gyro = ahrs:get_gyro()
+      commands, scale = Control.water(state, inverse, cfg, throttle,
+        roll_rc:norm_input_dz(), pitch_rc:norm_input_dz(), yaw_rc:norm_input_dz(),
+        ahrs:get_roll_rad(), ahrs:get_pitch_rad(), ahrs:get_yaw_rad(), gyro:x(), gyro:y(),
+        gyro:z(), level_mode, dt)
+      for index = 1, 6 do
+        commands[index] = (commands[index] < 0 and -1 or 1) * math.sqrt(math.abs(commands[index]))
+      end
+    else
+      state.yaw = nil
+      local spool = motors:get_spool_state()
+      if outputs_on and state.env == 0 and spool >= 2 and
+        not (rc_ok and vehicle:get_mode() == 0 and throttle <= .01) then
+        local eas = ahrs:get_EAS2TAS()
+        local rho = eas > 0 and 1 / (eas * eas) or 1
+        local comp = (rho > .3 and rho < 1.5) and 1 / Control.clip(rho, .5, 1.25) or 1
+        local req = {r = (motors:get_roll() + motors:get_roll_ff()) * comp * attitude_gain,
+             p = (motors:get_pitch() + motors:get_pitch_ff()) * comp * attitude_gain,
+             y = (motors:get_yaw() + motors:get_yaw_ff()) * comp * attitude_gain,
+             t = motors:get_throttle() * comp, f = air_f, l = air_l,
+             hover = native_hover}
+        -- Body-frame AIR; native PID corrects attitude.
+        local cr = 0
+        local cp = 0
+        local thrust
+        thrust, air_diag = Control.air_allocate(layout, req, cr, cp, AIR_XY_GAIN, THRUST_RESERVE, air_basis)
+        for index = 1, 6 do
+          commands[index] = Control.air_actuator(thrust[index],
+            air_guard.MOT_SPIN_MIN, air_guard.MOT_SPIN_MAX, air_guard.MOT_THST_EXPO)
+        end
+        local rp_limited = air_diag.rp < .999
+        motors:set_external_limits(rp_limited, rp_limited, air_diag.yaw < .999,
+          req.t <= 0 or air_diag.u > Control.clip(req.t, 0, 1) + .001,
+          air_diag.u < Control.clip(req.t, 0, 1) - .001)
+      else
+        for index = 1, 6 do commands[index] = 0 end
+        motors:set_external_limits(false, false, false, false, false)
+        air_diag = {u = 0, requested = 0, rp = 1, yaw = 1, xy = 1}
+      end
+    end
+    if state.env ~= 0 or stage ~= 2 then motors:set_external_limits(false, false, false, false, false) end
+
+    -- 8.6 AM32 conversion and six MAIN outputs
+    local outputs = {}
+    for index = 1, 6 do
+      assert(Control.finite(commands[index]), 'AW nonfinite motor command')
+      outputs[index] = Control.pwm(commands[index], cfg['LOW' .. index], cfg['HIGH' .. index],
+        cfg['NEU' .. index], cfg['DB' .. index])
+      SRV_Channels:set_output_pwm_chan_timeout(index - 1, outputs[index], 60)
+    end
+    if outputs_on and air_handover then reason = 9 end
+
+    -- 8.7 Status and diagnostic logs
+    if reason ~= last_reason then
+      if reason ~= 0 then gcs:send_text(4, 'AW status ' .. reason) end
+      last_reason = reason
+    end
+    log_seq = (log_seq + 1) % 65536
+    if get_param('RLOG') == 1 and fast_log_ok and stage == 2 and armed then
+      local ok = pcall(fast_log, log_seq, state.env, level_mode, outputs)
+      if not ok then
+        fast_log_ok = false
+        gcs:send_text(4, 'AWRT disabled: diagnostic log error')
+      end
+    end
+    if status_log_ok and now_ms - last_log_ms >= 100 then
+      last_log_ms = now_ms
+      local ok = pcall(status_log, outputs_on, throttle, scale, native_hover,
+        gain_target, reason, rc_ok, air_handover, outputs)
+      if not ok then
+        status_log_ok = false
+        gcs:send_text(4, 'AW status logs disabled: diagnostic log error')
+      end
+    end
+    return update, air_on and 10 or 20
+  end
+  motors:set_frame_string('Lua AW472 AIR v18')
+  gcs:send_text(6, 'AW472 AIR v18 ready; DECOUPLED XY')
+  return update, 20
+end
+return init_runtime, 20
