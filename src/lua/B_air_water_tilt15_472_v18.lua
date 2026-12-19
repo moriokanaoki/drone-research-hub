@@ -51,12 +51,8 @@ local layout = {
   {30, 1, 1, -0.5, sqrt3 / 2},
   {-150, -1, 4, -0.5, sqrt3 / 2},
 }
-for index, m in ipairs(layout) do
-  Motors_6DoF:add_motor(index - 1, 0.5 * math.cos(math.rad(m[1] + 90)),
-    math.cos(math.rad(m[1])) / sqrt3, 0.5 * m[2], OBSERVER_UP, OBSERVER_XY * m[4],
-    OBSERVER_XY * m[5], false, m[3])
-end
-assert(Motors_6DoF:init(6), "Tilt15: motor init failed")
+-- S3 fix: Motors_6DoF:add_motor / init(6) is deferred into init_runtime()
+-- after all parameter, RC, and SERVO routing assertions pass.
 -- BEGIN NUMERICAL CORE
 local Control = (function()
   local Core = {}
@@ -427,15 +423,36 @@ local function init_runtime()
   end
   assert(air_guard.MOT_BAT_VOLT_MIN == 0 and air_guard.MOT_BAT_VOLT_MAX == 0 and air_guard.MOT_BAT_CURR_MAX == 0,
      'AIR v05 requires audited compensation settings')
+  for index, m in ipairs(layout) do
+    Motors_6DoF:add_motor(index - 1, 0.5 * math.cos(math.rad(m[1] + 90)),
+      math.cos(math.rad(m[1])) / sqrt3, 0.5 * m[2], OBSERVER_UP, OBSERVER_XY * m[4],
+      OBSERVER_XY * m[5], false, m[3])
+  end
+  assert(Motors_6DoF:init(6), "Tilt15: motor init failed")
   local was_interlocked = false
   local last_reason = -1
   local fast_log_ok = true
+  local status_log_ok = true
   local function fast_log(sequence, environment, level, outputs)
     local gyro = ahrs:get_gyro()
     logger:write('AWRT', 'Seq,Env,Lev,P1,P2,P3,P4,P5,P6,GX,GY,GZ',
       'HBBHHHHHHfff', sequence, environment, level and 1 or 0,
       outputs[1], outputs[2], outputs[3], outputs[4], outputs[5], outputs[6],
       gyro:x(), gyro:y(), gyro:z())
+  end
+  local function status_log(out_on, thr, sc, nat_hov, g_tgt, rsn, rc_v, air_ho, outputs)
+    logger:write('AWST', 'Env,Lev,V,Ready,T,Scale,Seq', 'BBBBffH', state.env, level_mode and 1 or 0,
+      out_on and 1 or 0, state.ready and 1 or 0, thr, sc, log_seq)
+    logger:write('AWGN', 'Native,Est,Target,Gain', 'ffff', nat_hov, hover_estimate, g_tgt, attitude_gain)
+    logger:write('AWAL', 'Req,U,RP,Yaw,XY,F,L,NF,NL', 'fffffffff',
+      air_diag.requested, air_diag.u, air_diag.rp, air_diag.yaw, air_diag.xy,
+      air_f, air_l, motors:get_forward(), motors:get_lateral())
+    logger:write('AWAR', 'OR,OP,Trans', 'fff', roll_offset, pitch_offset, handoff_active and 1 or 0)
+    logger:write('AWCT', 'R,P,Y,RT,PT,Up,Gain', 'fffffff', roll_rc:norm_input_dz(), pitch_rc:norm_input_dz(),
+      yaw_rc:norm_input_dz(), state.rt or 0, state.pt or 0, state.up or 0, state.gain or 0)
+    logger:write('AWDG', 'Stage,Fault,RC,Hand,P1,P2,P3,P4,P5,P6', 'BBBBHHHHHH', stage,
+      rsn, rc_v and 1 or 0, air_ho and 1 or 0, outputs[1],
+      outputs[2], outputs[3], outputs[4], outputs[5], outputs[6])
   end
 
   -- 8. Periodic control (AIR100Hz; STOP/WATER/BENCH50Hz)
@@ -702,20 +719,14 @@ local function init_runtime()
         gcs:send_text(4, 'AWRT disabled: diagnostic log error')
       end
     end
-    if now_ms - last_log_ms >= 100 then
+    if status_log_ok and now_ms - last_log_ms >= 100 then
       last_log_ms = now_ms
-      logger:write('AWST', 'Env,Lev,V,Ready,T,Scale,Seq', 'BBBBffH', state.env, level_mode and 1 or 0,
-        outputs_on and 1 or 0, state.ready and 1 or 0, throttle, scale, log_seq)
-      logger:write('AWGN', 'Native,Est,Target,Gain', 'ffff', native_hover, hover_estimate, gain_target, attitude_gain)
-      logger:write('AWAL', 'Req,U,RP,Yaw,XY,F,L,NF,NL', 'fffffffff',
-        air_diag.requested, air_diag.u, air_diag.rp, air_diag.yaw, air_diag.xy,
-        air_f, air_l, motors:get_forward(), motors:get_lateral())
-      logger:write('AWAR', 'OR,OP,Trans', 'fff', roll_offset, pitch_offset, handoff_active and 1 or 0)
-      logger:write('AWCT', 'R,P,Y,RT,PT,Up,Gain', 'fffffff', roll_rc:norm_input_dz(), pitch_rc:norm_input_dz(),
-        yaw_rc:norm_input_dz(), state.rt or 0, state.pt or 0, state.up or 0, state.gain or 0)
-      logger:write('AWDG', 'Stage,Fault,RC,Hand,P1,P2,P3,P4,P5,P6', 'BBBBHHHHHH', stage,
-        reason, rc_ok and 1 or 0, air_handover and 1 or 0, outputs[1],
-        outputs[2], outputs[3], outputs[4], outputs[5], outputs[6])
+      local ok = pcall(status_log, outputs_on, throttle, scale, native_hover,
+        gain_target, reason, rc_ok, air_handover, outputs)
+      if not ok then
+        status_log_ok = false
+        gcs:send_text(4, 'AW status logs disabled: diagnostic log error')
+      end
     end
     return update, air_on and 10 or 20
   end
