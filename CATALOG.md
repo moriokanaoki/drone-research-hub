@@ -1,12 +1,13 @@
 # 研究データ目録（Master Catalog）
 
-最終更新：2026-12-20（Codex 初回監査指摘反映済）  
-正本CSV：[`catalog.csv`](./catalog.csv) ／ Google Drive ルート：[Drone_Research_Master](https://drive.google.com/drive/folders/1EHUaz3NMOGYKdV6Dulj5i9cSifb6N9Yf)（アカウント：`pmma.c19504@gmail.com`）
+最終更新：2026-12-20（Codex 初回監査・ChatGPT Pro 総合監査反映済）  
+正本CSV：[`catalog.csv`](./catalog.csv) ／ アーカイブ単位完全SHA-256正本：[`docs/ARTIFACTS_INDEX.csv`](./docs/ARTIFACTS_INDEX.csv)（全19アーカイブ：ZIP 18本＋TAR 1本）  
+Google Drive ルート：[Drone_Research_Master](https://drive.google.com/drive/folders/1EHUaz3NMOGYKdV6Dulj5i9cSifb6N9Yf)（アカウント：`pmma.c19504@gmail.com`）
 
 > **表記ルール**：
 > - 容量単位はすべて **MiB**（`bytes / 1,048,576`）に統一し、バイト合計から最後に丸めています。
-> - Antigravity で新規アーカイブ化した **14本のZIP** については、全ファイル一覧（`docs/manifests/*.csv`）と完全 SHA-256（`docs/ZIP_CHECKSUMS_2026-12-20.csv`）を紐付けています。
-> - `DS-014` 内の既存配布ZIP 4件（Codex が 2026-11-24 時点で生成済みの出力ZIP）は元ファイルのまま個別配置しており、上記14本のアーカイブ検査対象外（DriveファイルID・バイト数は `docs/UPLOAD_RECEIPT_2026-12-20.csv` で管理）です。
+> - `DS-015` の 2 本の ZIP や `DS-014` の 5 本の ZIP を含む**全19アーカイブ**は、[`docs/ARTIFACTS_INDEX.csv`](./docs/ARTIFACTS_INDEX.csv) で **1アーカイブ1行の完全64桁SHA-256・DriveファイルID・正確なバイト数**を追跡できます。
+> - Antigravity で新規アーカイブ化した 14 本の ZIP は、全ファイル一覧（`docs/manifests/*.csv`）とも紐付けています。
 
 ---
 
