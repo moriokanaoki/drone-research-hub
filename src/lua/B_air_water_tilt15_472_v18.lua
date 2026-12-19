@@ -1,10 +1,9 @@
--- Compact layout: executable code lines match the full v18 reference.
--- AIR/WATER Tilt15 | ArduCopter4.7.2 fb773567 | v18 yaw-damping candidate
--- Experimental AIR moment-decoupled XY; WATER and safety gates retained.
--- RC9: LOW=LEAN, HIGH=LEVEL. RC10: LOW=WATER, MID=STOP, HIGH=AIR.
--- MAIN1..6=Script1..6; virtual Motor1..6=SERVO9..14.
--- STAGE0=neutral, STAGE1=single motor bench, STAGE2=commissioning candidate.
--- Install this file alone; regenerate FC checksums after replacement.
+-- ISSUE-001 C1 検証候補。実機未承認。旧版や他のミキサーと併用しない。
+-- 固定傾斜15度六発機、ArduCopter 4.7.2 fb773567、可逆AM32専用。
+-- RC9 は LEAN / LEVEL 即時選択。RC10 は WATER / STOP / AIR。
+-- MAIN1..6 は Script1..6、SERVO9..14 は仮想 Motor1..6。
+-- STAGE0 は中立、1 は単発ベンチ、2 は確認済み構成用。
+-- 出力許可にはアーム・インターロック有効化後の STOP 再確認が必要。
 
 -- 1. Firmware / arming checks
 assert(FWVersion:major() == 4 and FWVersion:minor() == 7 and FWVersion:patch() == 2, 'AW requires ArduCopter 4.7.2')
@@ -17,16 +16,6 @@ assert(param:get("FRAME_TYPE") == 1, "Tilt15 requires FRAME_TYPE=1")
 assert(param:get("FSTRATE_ENABLE") == 0, "Tilt15 switch requires FSTRATE_ENABLE=0")
 
 -- 2. Routing / angle limits
-local motor_counts = {0, 0, 0, 0, 0, 0}
-for channel = 1, 32 do
-  local servo_fn = param:get("SERVO" .. channel .. "_FUNCTION")
-  if servo_fn and servo_fn >= 33 and servo_fn <= 38 then
-    motor_counts[servo_fn - 32] = motor_counts[servo_fn - 32] + 1
-  end
-end
-for motor = 1, 6 do
-  assert(motor_counts[motor] == 1, "Tilt15 requires exactly one output for Motor" .. motor)
-end
 assert(param:get("ATC_ANGLE_MAX") == 30, "Tilt15 direct XY requires ATC_ANGLE_MAX=30")
 local loiter_limit = param:get("LOIT_ANG_MAX")
 assert(loiter_limit and loiter_limit > 0 and loiter_limit <= 30,
@@ -51,8 +40,7 @@ local layout = {
   {30, 1, 1, -0.5, sqrt3 / 2},
   {-150, -1, 4, -0.5, sqrt3 / 2},
 }
--- S3 fix: Motors_6DoF:add_motor / init(6) is deferred into init_runtime()
--- after all parameter, RC, and SERVO routing assertions pass.
+-- モーター登録は初期化検査の後に行う。
 -- BEGIN NUMERICAL CORE
 local Control = (function()
   local Core = {}
@@ -359,6 +347,7 @@ for _, entry in ipairs(defaults) do
 end
 
 -- 6. Runtime initialization
+local inverse, air_basis
 local function init_runtime()
   assert(not arming:is_armed(), 'AW initialize only while disarmed')
   for _, entry in ipairs(defaults) do
@@ -369,24 +358,54 @@ local function init_runtime()
   assert(cfg.WANG > 0 and cfg.WANG <= 30 and cfg.YRATE > 0, 'AW invalid water angle/yaw limit')
   assert(cfg.BCAP >= 0 and cfg.BCAP <= .2, 'AW invalid bench cap')
   assert(cfg.ENV_CH == 10 and cfg.MODE_CH == 9, 'AW release requires RC10/RC9')
-  assert(param:get('RC10_OPTION') == 301 and param:get('RC9_OPTION') == 300, 'AW RC9_OPTION=300 RC10_OPTION=301 required')
-  assert(param:get('MOT_PWM_TYPE') == 0, 'AW requires normal PWM')
-  assert(param:get('MOT_PWM_MIN') == 1000 and param:get('MOT_PWM_MAX') == 2000, 'AW virtual motor range must be 1000..2000')
-  for index = 1, 6 do
-    assert(param:get('SERVO' .. index .. '_FUNCTION') == 93 + index, 'AW MAIN routing mismatch')
-    assert(param:get('SERVO' .. (index + 8) .. '_FUNCTION') == 32 + index, 'AW native motor routing mismatch')
-    assert(param:get('SERVO' .. index .. '_TRIM') == cfg['NEU' .. index], 'AW trim must equal ESC neutral')
-    assert(cfg['LOW' .. index] >= 750 and cfg['LOW' .. index] < cfg['NEU' .. index] - 100 and cfg['HIGH' .. index] > cfg['NEU' .. index] + 100
-      and cfg['HIGH' .. index] <= 2250, 'AW invalid endpoints')
-    assert(cfg['DB' .. index] >= 0 and cfg['DB' .. index] < 200, 'AW invalid ESC dead band')
-    SRV_Channels:set_output_scaled(93 + index, 0)
+  -- この機体の配線と較正値を固定し、非武装時にも設定変更を検出する。
+  local routing = {}
+  local function require_value(key, expected, message)
+    assert(param:get(key) == expected, message or ('AW mismatch ' .. key))
+    routing[key] = expected
   end
-  assert(cfg.ARM > .05 and cfg.ARM < 2 and cfg.HGT >= 0 and cfg.HGT < 1 and cfg.KQ >= 0 and cfg.KQ < 1
-    and cfg.FMAX > 1 and cfg.FMAX < 300, 'AW invalid geometry')
+  local rc_message = 'AW RC9_OPTION=300 RC10_OPTION=301 required'
+  require_value('RC9_OPTION', 300, rc_message)
+  require_value('RC10_OPTION', 301, rc_message)
+  for i = 1, 16 do
+    if i ~= 9 and i ~= 10 then
+      local key = 'RC' .. i .. '_OPTION'
+      local option = param:get(key)
+      assert(option ~= 300 and option ~= 301, 'AW duplicate RC option')
+      routing[key] = option
+    end
+  end
+  for i, axis in ipairs({'ROLL', 'PITCH', 'THROTTLE', 'YAW'}) do
+    require_value('RCMAP_' .. axis, i)
+  end
+  require_value('MOT_PWM_TYPE', 0)
+  require_value('MOT_PWM_MIN', 1000)
+  require_value('MOT_PWM_MAX', 2000)
+  local function check_channel(ch, fn, low, neutral, high)
+    local prefix = 'SERVO' .. ch .. '_'
+    require_value(prefix .. 'FUNCTION', fn)
+    require_value(prefix .. 'MIN', low)
+    require_value(prefix .. 'TRIM', neutral)
+    require_value(prefix .. 'MAX', high)
+    require_value(prefix .. 'REVERSED', 0)
+  end
+  for i = 1, 6 do
+    assert(cfg['LOW' .. i] == 1006 and cfg['NEU' .. i] == 1502 and
+      cfg['HIGH' .. i] == 2006 and cfg['DB' .. i] == 50, 'AW ESC calibration mismatch')
+    check_channel(i, 93 + i, 1006, 1502, 2006)
+    check_channel(i + 8, 32 + i, 1000, 1500, 2000)
+  end
+  for ch = 1, 32 do
+    if ch == 7 or ch == 8 or ch > 14 then
+      local name = 'SERVO' .. ch .. '_FUNCTION'
+      local fn = param:get(name)
+      assert(not fn or not ((fn >= 33 and fn <= 38) or (fn >= 94 and fn <= 99)),
+        'AW duplicate motor or script output')
+      routing[name] = fn
+    end
+  end
   assert(cfg.RLOG == 0 or cfg.RLOG == 1, 'AW RLOG must be0 or1')
   assert(cfg.LRATE > 0 and cfg.LRATE <= 30 and cfg.LBLEND >= .05 and cfg.LBLEND <= .5, 'AW invalid lean transition settings')
-  local inverse = Control.inverse(layout, cfg.ARM, cfg.HGT, cfg.KQ, cfg.FMAX)
-  local air_basis = Control.air_basis(inverse, cfg.FMAX)
   local state = Control.new()
   local air_fs_ready = false
   local level_mode = false
@@ -406,7 +425,8 @@ local function init_runtime()
   param:get(throttle_prefix .. '_MAX'), param:get(throttle_prefix .. '_REVERSED')
   assert(rc_min and rc_max and rc_max - rc_min > 500
     and (rc_reversed == 0 or rc_reversed == 1), 'AW invalid throttle calibration')
-  attitude_control:set_offset_roll_pitch(0, 0)
+  routing.RC3_MIN, routing.RC3_MAX, routing.RC3_REVERSED = rc_min, rc_max, rc_reversed
+  local routing_ok = true
   local roll_offset, pitch_offset, was_air_level = 0, 0, false
   local air_pose_r, air_pose_p, air_f, air_l = 0, 0, 0, 0
   local attitude_gain = AIR_ATT_GAIN
@@ -423,33 +443,61 @@ local function init_runtime()
   end
   assert(air_guard.MOT_BAT_VOLT_MIN == 0 and air_guard.MOT_BAT_VOLT_MAX == 0 and air_guard.MOT_BAT_CURR_MAX == 0,
      'AIR v05 requires audited compensation settings')
+  assert(Control.finite(hover_estimate) and hover_estimate > 0 and hover_estimate < 1, 'AIR invalid hover estimate')
+  assert(air_guard.MOT_SPIN_MIN >= 0 and air_guard.MOT_SPIN_MIN < air_guard.MOT_SPIN_MAX
+    and air_guard.MOT_SPIN_MAX <= 1 and math.abs(air_guard.MOT_THST_EXPO) <= 1, 'AIR invalid motor limits')
+  assert(not arming:is_armed(), 'AW disarm before init')
+  for index = 1, 6 do SRV_Channels:set_output_scaled(93 + index, 0) end
+  attitude_control:set_offset_roll_pitch(0, 0)
   for index, m in ipairs(layout) do
     Motors_6DoF:add_motor(index - 1, 0.5 * math.cos(math.rad(m[1] + 90)),
       math.cos(math.rad(m[1])) / sqrt3, 0.5 * m[2], OBSERVER_UP, OBSERVER_XY * m[4],
       OBSERVER_XY * m[5], false, m[3])
   end
   assert(Motors_6DoF:init(6), "Tilt15: motor init failed")
-  local was_interlocked = false
   local last_reason = -1
-  local fast_log_ok = true
-  local status_log_ok = true
+  -- 通知例外で出力更新を中断させない。停止したログだけを以後スキップする。
+  local function send_message(severity, message)
+    gcs:send_text(severity, message)
+  end
+  local function notify(severity, message)
+    pcall(send_message, severity, message)
+  end
+  local disabled = {}
+  local function diagnostic(label, fn, ...)
+    if not disabled[label] and not pcall(fn, ...) then
+      disabled[label] = true
+      notify(4, label .. ' disabled: diagnostic log error')
+    end
+  end
   local function fast_log(sequence, environment, level, outputs)
+    if get_param('RLOG') ~= 1 then return end
     local gyro = ahrs:get_gyro()
     logger:write('AWRT', 'Seq,Env,Lev,P1,P2,P3,P4,P5,P6,GX,GY,GZ',
       'HBBHHHHHHfff', sequence, environment, level and 1 or 0,
       outputs[1], outputs[2], outputs[3], outputs[4], outputs[5], outputs[6],
       gyro:x(), gyro:y(), gyro:z())
   end
-  local function status_log(out_on, thr, sc, nat_hov, g_tgt, rsn, rc_v, air_ho, outputs)
+  local function log_state(out_on, thr, sc)
     logger:write('AWST', 'Env,Lev,V,Ready,T,Scale,Seq', 'BBBBffH', state.env, level_mode and 1 or 0,
       out_on and 1 or 0, state.ready and 1 or 0, thr, sc, log_seq)
+  end
+  local function log_gain(nat_hov, g_tgt)
     logger:write('AWGN', 'Native,Est,Target,Gain', 'ffff', nat_hov, hover_estimate, g_tgt, attitude_gain)
+  end
+  local function log_allocation()
     logger:write('AWAL', 'Req,U,RP,Yaw,XY,F,L,NF,NL', 'fffffffff',
       air_diag.requested, air_diag.u, air_diag.rp, air_diag.yaw, air_diag.xy,
       air_f, air_l, motors:get_forward(), motors:get_lateral())
+  end
+  local function log_offset()
     logger:write('AWAR', 'OR,OP,Trans', 'fff', roll_offset, pitch_offset, handoff_active and 1 or 0)
+  end
+  local function log_control()
     logger:write('AWCT', 'R,P,Y,RT,PT,Up,Gain', 'fffffff', roll_rc:norm_input_dz(), pitch_rc:norm_input_dz(),
       yaw_rc:norm_input_dz(), state.rt or 0, state.pt or 0, state.up or 0, state.gain or 0)
+  end
+  local function log_diagnostic(rsn, rc_v, air_ho, outputs)
     logger:write('AWDG', 'Stage,Fault,RC,Hand,P1,P2,P3,P4,P5,P6', 'BBBBHHHHHH', stage,
       rsn, rc_v and 1 or 0, air_ho and 1 or 0, outputs[1],
       outputs[2], outputs[3], outputs[4], outputs[5], outputs[6])
@@ -497,8 +545,6 @@ local function init_runtime()
       attitude_gain = Control.slew(attitude_gain, gain_target, ATT_GAIN_SLEW_RATE * dt)
     end
     local interlocked = motors:get_interlock()
-    local interlock_dropped = armed and was_interlocked and not interlocked
-    was_interlocked = interlocked
     local new_stage = get_param('STAGE')
     local commissioning_changed = armed and (new_stage ~= stage or get_param('TESTM') ~= test_motor
       or get_param('CONF') ~= confirmation)
@@ -507,7 +553,13 @@ local function init_runtime()
       test_motor = get_param('TESTM')
       confirmation = get_param('CONF')
     end
-    local config_ok = not commissioning_changed
+    -- 配線の不一致は再起動まで保持する。飛行中の全項目再走査は行わない。
+    if routing_ok and (not armed or not was_armed) then
+      for key, expected in pairs(routing) do
+        if param:get(key) ~= expected then routing_ok = false; break end
+      end
+    end
+    local config_ok = routing_ok and not commissioning_changed
     for name, value in pairs(air_guard) do
       if param:get(name) ~= value then config_ok = false end
     end
@@ -518,7 +570,7 @@ local function init_runtime()
       end
     end
     local commissioned = (stage == 1 and test_motor >= 1 and test_motor <= 6
-      and test_motor % 1 == 0) or (stage == 2 and confirmation == 47215)
+      and test_motor % 1 == 0) or (stage == 2 and test_motor == 0 and confirmation == 47215)
     local reason = not config_ok and 7 or not commissioned and 1 or 0
     if reason == 0 then
       arming:set_aux_auth_passed(auth_id)
@@ -536,21 +588,23 @@ local function init_runtime()
     local throttle_pwm = rc:get_pwm(throttle_ch)
     local sc_pwm = rc:get_pwm(10)
     local sd_pwm = rc:get_pwm(9)
-    local rc_ok = rc:has_valid_input() and throttle_pwm and throttle_pwm >= rc_min - 30
-      and throttle_pwm <= rc_max + 30 and sc_pwm and sc_pwm >= 900
-      and sc_pwm <= 2100 and sd_pwm and sd_pwm >= 900 and sd_pwm <= 2100
+    -- 受信断で残る値と、受信中に有効な STOP が選ばれた場合を分ける。
+    local receiver_ok = rc:has_valid_input()
+    local sc_ok = receiver_ok and sc_pwm and sc_pwm >= 900 and sc_pwm <= 2100
+    local throttle_ok = receiver_ok and throttle_pwm and throttle_pwm >= rc_min - 30
+      and throttle_pwm <= rc_max + 30
+    local rc_ok = not not (throttle_ok and sc_ok and sd_pwm and sd_pwm >= 900 and sd_pwm <= 2100)
     local timing_ok = Control.finite(dt) and dt > 0 and dt <= .1
     local throttle = throttle_pwm and Control.throttle(throttle_pwm, rc_min, rc_max, rc_reversed) or 0
     local sc_position = sc_pwm and (sc_pwm < 1300 and 0 or sc_pwm > 1700 and 2 or 1) or -1
     local estop = SRV_Channels:get_emergency_stop()
-    if estop or interlock_dropped or not timing_ok or not config_ok or not commissioned then
+    if not armed or not interlocked or estop or not timing_ok or not config_ok or not commissioned then
       Control.switch(state, -1, throttle, false, 0)
       air_fs_ready = false
     else
-      if rc_ok and sc_position == 1 then air_fs_ready = false end
-      local env_changed = Control.switch(state, sc_position, throttle, not not rc_ok, dt)
-      if rc_ok and state.env == 0 and state.engaged and not state.failed then air_fs_ready = true end
-      if env_changed then gcs:send_text(6, state.env == 0 and 'AW: AIR' or 'AW: WATER') end
+      if sc_ok and sc_position ~= 2 then air_fs_ready = false end
+      local env_changed = Control.switch(state, sc_position, throttle, rc_ok, dt)
+      if env_changed then notify(6, state.env == 0 and 'AW: AIR' or 'AW: WATER') end
     end
 
     -- 8.3 Native failsafe and immediate SD selection
@@ -564,7 +618,7 @@ local function init_runtime()
       end
     end
     if air_handover then level_mode = false end
-    local air_on = state.env == 0 and stage == 2 and armed and commissioned and config_ok and timing_ok and
+    local air_on = state.env == 0 and stage == 2 and armed and interlocked and commissioned and config_ok and timing_ok and
       not estop and ((rc_ok and state.engaged and not state.failed) or air_handover)
     -- SD selection is immediate; only the handoff target is slew limited.
     if air_on then
@@ -666,7 +720,7 @@ local function init_runtime()
       state.yaw = nil
       local spool = motors:get_spool_state()
       if outputs_on and state.env == 0 and spool >= 2 and
-        not (rc_ok and vehicle:get_mode() == 0 and throttle <= .01) then
+        not (throttle_ok and vehicle:get_mode() == 0 and throttle <= .01) then
         local eas = ahrs:get_EAS2TAS()
         local rho = eas > 0 and 1 / (eas * eas) or 1
         local comp = (rho > .3 and rho < 1.5) and 1 / Control.clip(rho, .5, 1.25) or 1
@@ -702,36 +756,56 @@ local function init_runtime()
       assert(Control.finite(commands[index]), 'AW nonfinite motor command')
       outputs[index] = Control.pwm(commands[index], cfg['LOW' .. index], cfg['HIGH' .. index],
         cfg['NEU' .. index], cfg['DB' .. index])
-      SRV_Channels:set_output_pwm_chan_timeout(index - 1, outputs[index], 60)
+    end
+    -- 全6値の変換が完了するまで、先頭チャンネルにも書き込まない。
+    if routing_ok then
+      for index = 1, 6 do
+        SRV_Channels:set_output_pwm_chan_timeout(index - 1, outputs[index], 60)
+      end
+    end
+    -- AIR で最初の非中立指令を書いた後に限り、受信断時の退避を許可する。
+    -- 一時的な低スロットルやスプール低下は着地の証拠にならない。
+    -- 地上でも、有効な STOP・AIR 離脱・禁止条件で失効するまでは許可が残る。
+    if air_on and outputs_on and not air_fs_ready then
+      for i = 1, 6 do
+        if outputs[i] > cfg['NEU' .. i] then air_fs_ready = true; break end
+      end
     end
     if outputs_on and air_handover then reason = 9 end
 
     -- 8.7 Status and diagnostic logs
     if reason ~= last_reason then
-      if reason ~= 0 then gcs:send_text(4, 'AW status ' .. reason) end
+      if reason ~= 0 then notify(4, 'AW status ' .. reason) end
       last_reason = reason
     end
     log_seq = (log_seq + 1) % 65536
-    if get_param('RLOG') == 1 and fast_log_ok and stage == 2 and armed then
-      local ok = pcall(fast_log, log_seq, state.env, level_mode, outputs)
-      if not ok then
-        fast_log_ok = false
-        gcs:send_text(4, 'AWRT disabled: diagnostic log error')
-      end
+    if stage == 2 and armed then
+      diagnostic('AWRT', fast_log, log_seq, state.env, level_mode, outputs)
     end
-    if status_log_ok and now_ms - last_log_ms >= 100 then
+    if now_ms - last_log_ms >= 100 then
       last_log_ms = now_ms
-      local ok = pcall(status_log, outputs_on, throttle, scale, native_hover,
-        gain_target, reason, rc_ok, air_handover, outputs)
-      if not ok then
-        status_log_ok = false
-        gcs:send_text(4, 'AW status logs disabled: diagnostic log error')
-      end
+      diagnostic('AWST', log_state, outputs_on, throttle, scale)
+      diagnostic('AWGN', log_gain, native_hover, gain_target)
+      diagnostic('AWAL', log_allocation)
+      diagnostic('AWAR', log_offset)
+      diagnostic('AWCT', log_control)
+      diagnostic('AWDG', log_diagnostic, reason, rc_ok, air_handover, outputs)
     end
     return update, air_on and 10 or 20
   end
-  motors:set_frame_string('Lua AW472 AIR v18')
-  gcs:send_text(6, 'AW472 AIR v18 ready; DECOUPLED XY')
+  motors:set_frame_string('Lua AW472 AIR v18 C1')
+  notify(6, 'AW472 AIR v18 C1 ready; DECOUPLED XY')
   return update, 20
 end
-return init_runtime, 20
+
+-- 逆行列の計算と配線検査を別の周期にして、1回の命令数を抑える。
+-- 補助アーム検査は拒否のまま。登録前の非武装確認も省略しない。
+local function prepare_geometry()
+  assert(not arming:is_armed(), 'AW initialize only while disarmed')
+  assert(cfg.ARM > .05 and cfg.ARM < 2 and cfg.HGT >= 0 and cfg.HGT < 1 and cfg.KQ >= 0 and cfg.KQ < 1
+    and cfg.FMAX > 1 and cfg.FMAX < 300, 'AW invalid geometry')
+  inverse = Control.inverse(layout, cfg.ARM, cfg.HGT, cfg.KQ, cfg.FMAX)
+  air_basis = Control.air_basis(inverse, cfg.FMAX)
+  return init_runtime, 20
+end
+return prepare_geometry, 20

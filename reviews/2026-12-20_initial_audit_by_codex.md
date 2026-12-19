@@ -32,10 +32,10 @@
 
 | 略記 | 対象 | 主な違い |
 |---|---|---|
-| 通常版 | [normal_Hexa.lua](../src/lua/normal_Hexa.lua) | 6基とも可逆、水平係数ゼロ |
-| 初回試験版 | [normal_Hexa_real_first_test.lua](../src/lua/normal_Hexa_real_first_test.lua) | 6基とも非可逆、水平係数ゼロ |
-| 参照版 | [reference_both_immediate_30deg.lua](../src/lua/reference_both_immediate_30deg.lua) | 15°固定、傾斜制御（LEAN）と水平直接推力（LEVEL）を切替 |
-| 診断版 | [tilt15_both_immediate_30deg_diag.lua](../src/lua/tilt15_both_immediate_30deg_diag.lua) | 参照版と同じ制御を実行し、T15D を追加記録 |
+| 通常版 | [normal_Hexa.lua](../src/lua/archive_deprecated/normal_Hexa.lua) | 6基とも可逆、水平係数ゼロ |
+| 初回試験版 | [normal_Hexa_real_first_test.lua](../src/lua/archive_deprecated/normal_Hexa_real_first_test.lua) | 6基とも非可逆、水平係数ゼロ |
+| 参照版 | [reference_both_immediate_30deg.lua](../src/lua/archive_deprecated/reference_both_immediate_30deg.lua) | 15°固定、傾斜制御（LEAN）と水平直接推力（LEVEL）を切替 |
+| 診断版 | [tilt15_both_immediate_30deg_diag.lua](../src/lua/archive_deprecated/tilt15_both_immediate_30deg_diag.lua) | 参照版と同じ制御を実行し、T15D を追加記録 |
 
 #### S1　最重要　通常版と初回試験版で水平操縦が効かない条件がある
 
