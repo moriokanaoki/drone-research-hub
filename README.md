@@ -50,6 +50,8 @@ drone-research-hub/
     * [01_thesis_and_nokimo](https://drive.google.com/drive/folders/1-QJt0hm6BSenfsKygEqmpnmZa-XWkdzB) — 修論チェック・NOKIMO退避目次・M1中間発表・ポスター
     * [02_cad_and_3d_models](https://drive.google.com/drive/folders/140nPOBi33hCVjTby3i9QBYocGEsyHs0F) — Fusion360 / STL / 3MF / G-code 各種モデル
     * [03_manuals_and_notes](https://drive.google.com/drive/folders/1b1YmR9iOalz9JZ3PGgXAgGG1B_drAKvF) — Gazebo起動メモ・空水機ガイド・BLHeli資料・動画
+  * **05_environments_backup**（開発環境バックアップ）
+    * [05_environments_backup](https://drive.google.com/drive/folders/1MITNIx0OMW3Jk-gy5jQbd_BpT_h-wNwX) — WSL `ubuntu_backup_20260511.tar`（8.20 GB）
 
 ---
 

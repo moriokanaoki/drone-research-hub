@@ -46,10 +46,17 @@ Google Drive ルート：[Drone_Research_Master](https://drive.google.com/drive/
 
 ---
 
-## 補足：未移行（今回のパターンA対象外・PC残置）
-* `C:/WSL`（89.28 GB：Ubuntu-2仮想環境＋`ubuntu_backup.tar` 8.8GB）
-* `OneDrive/ドキュメント/Virtual Machines`（18.89 GB）
+## 4. 開発環境バックアップ（`05_environments_backup/`）
+
+| ID | データセット名 | 内容概要 | ファイル数 | 元サイズ | 保存形式・サイズ | Google Drive フォルダ | SHA-256（先頭16桁） | 元PCパス |
+| :--- | :--- | :--- | ---: | ---: | :--- | :--- | :--- | :--- |
+| `DS-019` | WSL Ubuntu バックアップ（2026-05-11） | `ubuntu_backup_20260511.tar`（`wsl --import` で復元可能、稼働中 `Ubuntu-2` とは別の旧バックアップ） | 1 | 8,396.7 MB | TAR (8.20 GB) | [05_environments_backup](https://drive.google.com/drive/folders/1MITNIx0OMW3Jk-gy5jQbd_BpT_h-wNwX) | `b33547ca9d90db72` | `C:/WSL/ubuntu_backup.tar`（移行・照合後にローカル解放済） |
+
+---
+
+## 補足：未移行（PC残置・今後の整理候補）
+* `C:/WSL/Ubuntu-2`（81.08 GB：稼働中のWSL本体）
+* `OneDrive/ドキュメント/Virtual Machines/naoki_miwalab`（18.89 GB：2025-09-03最終更新）
+* `C:/Users/naoki/.codex/visualizations/2026/10/07/01a11567-...`（5.8 GB / 83フォルダ：修論 `v01`〜`v07`・`outputs`・`reel_drone_integration`・`tmp` 3.0 GB等）
 * `C:/hakoniwa-project`（2.22 GB）、`stampfly_ecosystem`（1.31 GB）、`Videos`（2.08 GB）
 * `OneDrive/デスクトップ/naoki個人`（3.55 GB：個人フォルダ）
-* `Downloads/` 内のソフトインストーラー類（Bambu Studio / CrealityPrint / VMware 等 約2.5GB以上）
-* `C:/Users/naoki/.codex`（8.98 GB：うち `visualizations` 5.8 GB）
