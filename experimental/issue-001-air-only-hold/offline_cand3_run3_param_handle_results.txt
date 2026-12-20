@@ -1,0 +1,8 @@
+=== RUN 3a: lua53 (64-bit) Parameter:init fail-closed ===
+[PASS] P01_air_guard_param_init_fail_closed
+[PASS] P02_aw_default_param_init_fail_closed
+SUMMARY passed=2 failed=0
+=== RUN 3b: lua53_32bit (-DLUA_32BITS) Parameter:init fail-closed ===
+[PASS] P01_air_guard_param_init_fail_closed
+[PASS] P02_aw_default_param_init_fail_closed
+SUMMARY passed=2 failed=0

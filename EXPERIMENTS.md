@@ -36,6 +36,10 @@
 - [研究ノート](./lab-notes/2026-12-20_ISSUE001_PR2_PR3再監査とv18隔離試験.md)。PR #2 の構成記録、PR #3 原文と修正候補 C1 を比較。地上相当の隔離試験。実機・飛行性能は未検証。
 - [再監査 REV-20261220-03](./reviews/2026-12-20_ISSUE001_PR2_PR3_by_codex.md)。対象は `ISSUE-001`、関連データは `DS-008`、`DS-011`、`DS-012`、`DS-021`。
 
+### `SIM-20261220-03`　純正 4.7.2 空中専用 Lua 隔離試作（`cand1`〜`cand5`）と Codex / Antigravity 監査まとめ
+- [研究ノート](./lab-notes/2026-12-20_ISSUE001_純正472空中専用Lua試作cand1-cand5と隔離検証まとめ.md) ／ [Rev3 監査レポート](./reviews/2026-12-20_ISSUE001_cand3_audit_rev3.md) ／ [Rev4 補足](./reviews/2026-12-20_ISSUE001_cand3_param_provenance_rev4.md) ／ 隔離候補 [`experimental/issue-001-air-only-hold/`](./experimental/issue-001-air-only-hold/)。
+- 生証跡・Codex 配布 ZIP 一式：Google Drive [2026-12-20_ISSUE001_audit_and_air_candidates](https://drive.google.com/drive/folders/1ckmm0pulvkxeXNzN_DcSHGg_6PV1ofTR)（Antigravity ZIP `d948c5cd...`）。STOP 跨ぎ・400 Hz 6 軸混在未解決のため**実機適用・飛行保留（`HOLD`）**。
+
 ### `SIM-20261120-01`：2026-11-20 A版 vs B版 空中比較 SITL / Gazebo 事前検証（11/21実機準備）
 - **分類**: 数値検証（SITL / Gazebo；名目モデル 7 kg、最大推力 40 N/ロータ、ArduCopter 4.7.2）
 - **対象**: A版（`A_native_472.lua`：C++ 6DoF配分・水平係数 3.0） vs B版（`B_air_water_tilt15_472_v18.lua`：Lua空中配分・水平係数 4.2）

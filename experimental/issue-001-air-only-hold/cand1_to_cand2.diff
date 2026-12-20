@@ -1,0 +1,121 @@
+--- B_air_only_tilt15_472_v18_cand1.lua
++++ B_air_only_tilt15_472_v18_cand2.lua
+@@ -1,4 +1,4 @@
+--- ISSUE-001 AIR-ONLY CAND1（隔離検証候補・実機未承認）。旧版や他のミキサーと併用しない。
++-- ISSUE-001 AIR-ONLY CAND2（純正ArduCopter 4.7.2 fb773567向け隔離検証候補・実機未承認）。旧版や他のミキサーと併用しない。
+ -- 固定傾斜15度六発機、ArduCopter 4.7.2 fb773567、可逆AM32・空中試験専用（WATER出力無効）。
+ -- RC9 は LEAN / LEVEL 即時選択。RC10 は <=1700=STOP（LOW/MIDとも停止）、>1700=AIR。
+ -- MAIN1..6 は Script1..6、SERVO9..14 は仮想 Motor1..6。
+@@ -643,7 +643,7 @@
+     -- 8.4 Output permission
+     local outputs_on = armed and interlocked and commissioned and config_ok
+       and timing_ok and not estop and ((rc_ok and state.engaged and not state.failed) or air_handover)
+-    if state.env == 1 and vehicle:get_mode() ~= 0 then
++    if state.env ~= 0 then
+       outputs_on = false
+       reason = 5
+       Control.switch(state, -1, throttle, false, 0)
+@@ -661,17 +661,12 @@
+       reason = 6
+     end
+     if armed and not interlocked and reason == 0 then reason = 10 end
+-    if outputs_on and state.env == 1 and not ahrs:healthy() then
+-      outputs_on = false
+-      reason = 8
+-      Control.switch(state, -1, throttle, false, 0)
+-    end
++    -- AIR-ONLY: WATER (state.env == 1) branch is structurally disabled above.
+ 
+     -- 8.5 BENCH / WATER / AIR commands
+     local commands, scale = {}, 1
+     if stage == 1 then
+-      local bench_drive = outputs_on and (state.env == 1 and Control.dead(2 * throttle - 1,
+-        .08) or throttle) or 0
++      local bench_drive = outputs_on and state.env == 0 and Control.clip(throttle, 0, 1) or 0
+       bench_drive = bench_drive * Control.clip(cfg.BCAP, 0, .2)
+       for index = 1, 6 do
+         commands[index] = index == test_motor and bench_drive or 0
+@@ -714,16 +709,13 @@
+     local outputs = {}
+     for index = 1, 6 do
+       assert(Control.finite(commands[index]), 'AW nonfinite motor command')
+-      outputs[index] = Control.pwm(commands[index], cfg['LOW' .. index], cfg['HIGH' .. index],
++      local pwm_val = Control.pwm(commands[index], cfg['LOW' .. index], cfg['HIGH' .. index],
+         cfg['NEU' .. index], cfg['DB' .. index])
+-    end
+-    -- Pre-Commit Guard: 遅延・STOP・禁止遷移を6軸書込み直前で再確認する（Lua単独の限界は残る）。
+-    local want_drive = false
+-    for index = 1, 6 do
+-      if outputs[index] ~= cfg['NEU' .. index] then want_drive = true; break end
+-    end
+-    local commit_stale = false
+-    if want_drive then
++      -- AIR-ONLY防御: 可逆AM32の逆転域（< NEU）を構造的に禁止する。
++      if pwm_val < cfg['NEU' .. index] then pwm_val = cfg['NEU' .. index] end
++      outputs[index] = pwm_val
++    end
++    local function check_live_drive_guard()
+       local commit_now = millis():tofloat()
+       local commit_age = commit_now - now_ms
+       local live_armed = arming:is_armed()
+@@ -732,11 +724,22 @@
+       local live_rx = rc:has_valid_input()
+       local live_sc = live_rx and rc:get_pwm(10) or nil
+       local live_sc_stop = live_rx and live_sc and live_sc >= 900 and live_sc <= 2100 and live_sc <= 1700
+-      if not Control.finite(commit_age) or commit_age < 0 or commit_age > COMMIT_MAX_AGE_MS
+-        or not live_armed or not live_lock or live_estop or live_sc_stop then
++      local hard_stop = (not live_armed) or (not live_lock) or live_estop or live_sc_stop
++      local stale = (not Control.finite(commit_age)) or commit_age < 0 or commit_age > COMMIT_MAX_AGE_MS
++      return stale or hard_stop, hard_stop
++    end
++    -- Pre-Commit Guard: 遅延・STOP・禁止遷移を6軸書込み直前で再確認する（純正Lua単独の限界は残る）。
++    local want_drive = false
++    for index = 1, 6 do
++      if outputs[index] ~= cfg['NEU' .. index] then want_drive = true; break end
++    end
++    local commit_stale = false
++    if want_drive then
++      local tripped, hard_stop = check_live_drive_guard()
++      if tripped then
+         commit_stale = true
+         for index = 1, 6 do outputs[index] = cfg['NEU' .. index] end
+-        if live_sc_stop or not live_armed or not live_lock or live_estop then
++        if hard_stop then
+           air_fs_ready = false
+           Control.switch(state, -1, throttle, false, 0)
+         end
+@@ -747,6 +750,23 @@
+     if routing_ok then
+       for index = 1, 6 do
+         SRV_Channels:set_output_pwm_chan_timeout(index - 1, outputs[index], 60)
++      end
++      -- Post-Write Guard: 6軸書込み直後にSTOP/遅延/禁止遷移を再点検し、跨ぎ検知時は同一周期内で全6軸を中立上書きする。
++      -- 注意: 純正4.7.2の逐次APIでは書込み中〜上書き前の400Hz tick割込み（混在/一時出力）をゼロには保証できない。
++      if want_drive and not commit_stale then
++        local post_tripped, post_hard_stop = check_live_drive_guard()
++        if post_tripped then
++          commit_stale = true
++          for index = 1, 6 do
++            outputs[index] = cfg['NEU' .. index]
++            SRV_Channels:set_output_pwm_chan_timeout(index - 1, outputs[index], 60)
++          end
++          if post_hard_stop then
++            air_fs_ready = false
++            Control.switch(state, -1, throttle, false, 0)
++          end
++          if reason == 0 then reason = 6 end
++        end
+       end
+     end
+     -- AIR で最初の非中立指令を書いた後に限り、受信断時の退避を許可する。
+@@ -779,8 +799,8 @@
+     end
+     return update, air_on and 10 or 20
+   end
+-  motors:set_frame_string('Lua AW472 AIR v18 AIR-ONLY C1a')
+-  notify(6, 'AW472 AIR v18 AIR-ONLY C1a ready; DECOUPLED XY')
++  motors:set_frame_string('Lua AW472 AIR v18 AIR-ONLY C2')
++  notify(6, 'AW472 AIR v18 AIR-ONLY C2 ready; DECOUPLED XY')
+   return update, 20
+ end
+ 

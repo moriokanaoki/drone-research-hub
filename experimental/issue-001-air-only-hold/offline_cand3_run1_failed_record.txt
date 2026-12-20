@@ -1,0 +1,10 @@
+RUN 1 (FAILED - RECORDED RETROSPECTIVELY FOR AUDIT COMPLETENESS)
+Timestamp: 2026-12-20T15:54+09:00
+Cause: Inline PowerShell Python one-liner to generate test_cand3_offline.lua failed with PowerShell ParserError ("Missing closing ')' in expression").
+Subsequent run_offline_tests.sh exited with rc64=1, rc32=1:
+  === RUN 1: lua53 (64-bit) cand3 vs cand2 ===
+  ERROR: cannot open .../stock472_air_cand3_20261220_1553/test_cand3_offline.lua: No such file or directory
+  === RUN 2: lua53_32bit (-DLUA_32BITS) cand3 vs cand2 ===
+  ERROR: cannot open .../stock472_air_cand3_20261220_1553/test_cand3_offline.lua: No such file or directory
+  EXIT_CODES rc64=1 rc32=1
+Note: Run 2 subsequently overwrote offline_test_results.txt; future runs write to separate uniquely named result files.

@@ -1,0 +1,75 @@
+--- B_air_only_tilt15_472_v18_cand4.lua
++++ B_air_only_tilt15_472_v18_cand5.lua
+@@ -1,4 +1,4 @@
+--- ISSUE-001 AIR-ONLY CAND4（純正ArduCopter 4.7.2 fb773567向け隔離検証候補・実機未承認）。旧版や他のミキサーと併用しない。
++-- ISSUE-001 AIR-ONLY CAND5（純正ArduCopter 4.7.2 fb773567向け隔離検証候補・実機未承認）。旧版や他のミキサーと併用しない。
+ -- 固定傾斜15度六発機、ArduCopter 4.7.2 fb773567、可逆AM32・空中試験専用（WATER出力無効）。
+ -- RC9 は LEAN / LEVEL 即時選択。RC10 は <=1700=STOP（LOW/MIDとも停止）、>1700=AIR。
+ -- MAIN1..6 は Script1..6、SERVO9..14 は仮想 Motor1..6。
+@@ -635,18 +635,29 @@
+     -- SD selection is immediate; only the handoff target is slew limited.
+     if air_on then
+       local native_mode = vehicle:get_mode()
+-      if not was_air_on or last_air_style ~= level_mode or last_flight_mode ~= native_mode then
++      local raw_r = ahrs:get_roll_rad()
++      local raw_p = ahrs:get_pitch_rad()
++      local cur_r_deg = Control.finite(raw_r) and math.deg(raw_r) or 0
++      local cur_p_deg = Control.finite(raw_p) and math.deg(raw_p) or 0
++      local raw_fwd = motors:get_forward()
++      local raw_lat = motors:get_lateral()
++      local safe_fwd = Control.finite(raw_fwd) and Control.clip(raw_fwd, -1, 1) or 0
++      local safe_lat = Control.finite(raw_lat) and Control.clip(raw_lat, -1, 1) or 0
++      local steady_lean_mode_only = was_air_on and not level_mode and last_air_style == false
++        and not handoff_active and math.abs(air_f) < 1e-4 and math.abs(air_l) < 1e-4
++      if not was_air_on or last_air_style ~= level_mode
++        or (last_flight_mode ~= native_mode and not steady_lean_mode_only) then
+         handoff_active = true
+         handoff_until = now_ms + 100
+       end
+       last_air_style, last_flight_mode = level_mode, native_mode
+       if not was_air_on then
+-        air_pose_r = math.deg(ahrs:get_roll_rad())
+-        air_pose_p = math.deg(ahrs:get_pitch_rad())
++        air_pose_r = cur_r_deg
++        air_pose_p = cur_p_deg
+         air_f, air_l = 0, 0
+       end
+-      local latent_r = math.deg(math.asin(Control.clip(motors:get_lateral(), -1, 1)))
+-      local latent_p = -math.deg(math.asin(Control.clip(motors:get_forward(), -1, 1)))
++      local latent_r = math.deg(math.asin(safe_lat))
++      local latent_p = -math.deg(math.asin(safe_fwd))
+       local wanted_r = level_mode and 0 or latent_r
+       local wanted_p = level_mode and 0 or latent_p
+       local target_norm = math.sqrt(wanted_r * wanted_r + wanted_p * wanted_p)
+@@ -658,16 +669,16 @@
+       else
+         air_pose_r, air_pose_p = wanted_r, wanted_p
+       end
+-      local want_f = level_mode and motors:get_forward() or 0
+-      local want_l = level_mode and motors:get_lateral() or 0
++      local want_f = level_mode and safe_fwd or 0
++      local want_l = level_mode and safe_lat or 0
+       local alpha = dt / (XY_TIME_CONSTANT + dt)
+       air_f = Control.slew(air_f, air_f + (want_f - air_f) * alpha, XY_SLEW_RATE * dt)
+       air_l = Control.slew(air_l, air_l + (want_l - air_l) * alpha, XY_SLEW_RATE * dt)
+       roll_offset, pitch_offset = air_pose_r, air_pose_p
+       -- Steady LEAN uses native angle inputs directly, without a Lua round trip.
+       if not level_mode and not handoff_active then
+-        air_pose_r = math.deg(ahrs:get_roll_rad())
+-        air_pose_p = math.deg(ahrs:get_pitch_rad())
++        air_pose_r = cur_r_deg
++        air_pose_p = cur_p_deg
+         roll_offset, pitch_offset = 0, 0
+       end
+     else
+@@ -852,8 +863,8 @@
+     end
+     return update, air_on and 10 or 20
+   end
+-  motors:set_frame_string('Lua AW472 AIR v18 AIR-ONLY C4')
+-  notify(6, 'AW472 AIR v18 AIR-ONLY C4 ready; DECOUPLED XY')
++  motors:set_frame_string('Lua AW472 AIR v18 AIR-ONLY C5')
++  notify(6, 'AW472 AIR v18 AIR-ONLY C5 ready; DECOUPLED XY')
+   return update, 20
+ end
+ 

@@ -1,0 +1,28 @@
+=== RUN 1: lua53 (64-bit) cand3 vs cand2 ===
+[PASS] O01_startup_and_icount
+[PASS] O02_air_pwm_equivalence_vs_cand1
+[PASS] O03_stop_plus_rc9_abnormal_and_post_stop_rcloss
+[PASS] O04_normal_air_rcloss_handover_continues
+[PASS] O05_pre_commit_guard_stale_blocks_before_ch0
+[PASS] O06_post_write_guard_midwrite_stop_same_cycle_overwrite
+[PASS] O07_cand2_ref_post_write_guard
+[PASS] O08_post_write_guard_midwrite_delay
+[PASS] O09_stage1_bench_forward_only_no_reverse
+[PASS] O10_awst_log_exception_isolation
+[PASS] O11_startup_fail_closed_guards
+[PASS] O12_live_param_tamper_detection
+SUMMARY passed=12 failed=0
+=== RUN 2: lua53_32bit (-DLUA_32BITS) cand3 vs cand2 ===
+[PASS] O01_startup_and_icount
+[PASS] O02_air_pwm_equivalence_vs_cand1
+[PASS] O03_stop_plus_rc9_abnormal_and_post_stop_rcloss
+[PASS] O04_normal_air_rcloss_handover_continues
+[PASS] O05_pre_commit_guard_stale_blocks_before_ch0
+[PASS] O06_post_write_guard_midwrite_stop_same_cycle_overwrite
+[PASS] O07_cand2_ref_post_write_guard
+[PASS] O08_post_write_guard_midwrite_delay
+[PASS] O09_stage1_bench_forward_only_no_reverse
+[PASS] O10_awst_log_exception_isolation
+[PASS] O11_startup_fail_closed_guards
+[PASS] O12_live_param_tamper_detection
+SUMMARY passed=12 failed=0

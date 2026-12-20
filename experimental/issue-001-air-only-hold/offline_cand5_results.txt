@@ -1,0 +1,56 @@
+=== RUN 1: lua53 (64-bit) cand5 vs cand4 ===
+[PASS] O01_startup_and_icount
+[PASS] O02_air_pwm_equivalence_vs_cand1
+[PASS] O03_stop_plus_rc9_abnormal_and_post_stop_rcloss
+[PASS] O04_normal_air_rcloss_handover_continues
+[PASS] O05_pre_commit_guard_stale_blocks_before_ch0
+[PASS] O06_post_write_guard_midwrite_stop_same_cycle_overwrite
+[PASS] O07_cand2_ref_post_write_guard
+[PASS] O08_post_write_guard_midwrite_delay
+[PASS] O09_stage1_bench_forward_only_no_reverse
+[PASS] O10_awst_log_exception_isolation
+[PASS] O11_startup_fail_closed_guards
+[PASS] O12_live_param_tamper_detection
+[PASS] IA0_inter_axis_stop_after_ch0
+[PASS] IA1_inter_axis_stop_after_ch1
+[PASS] IA2_inter_axis_stop_after_ch2
+[PASS] IA3_inter_axis_stop_after_ch3
+[PASS] IA4_inter_axis_stop_after_ch4
+[PASS] IA5_inter_axis_stop_after_ch5
+[PASS] O13_legitimate_recovery_after_stop_latch
+[PASS] S01_steady_lean_mode_switch_no_translation_glitch
+[PASS] S02_bidirectional_level_lean_in_all_4_modes
+[PASS] S03_rapid_continuous_toggling_mode_and_rc9
+[PASS] S04_rc9_mid_deadband_holds_state
+[PASS] S05_rc9_invalid_and_stop_priority
+[PASS] S06_nan_ahrs_and_motors_during_switch
+[PASS] S07_low_throttle_mode_behavior
+SUMMARY passed=26 failed=0
+=== RUN 2: lua53_32bit (-DLUA_32BITS) cand5 vs cand4 ===
+[PASS] O01_startup_and_icount
+[PASS] O02_air_pwm_equivalence_vs_cand1
+[PASS] O03_stop_plus_rc9_abnormal_and_post_stop_rcloss
+[PASS] O04_normal_air_rcloss_handover_continues
+[PASS] O05_pre_commit_guard_stale_blocks_before_ch0
+[PASS] O06_post_write_guard_midwrite_stop_same_cycle_overwrite
+[PASS] O07_cand2_ref_post_write_guard
+[PASS] O08_post_write_guard_midwrite_delay
+[PASS] O09_stage1_bench_forward_only_no_reverse
+[PASS] O10_awst_log_exception_isolation
+[PASS] O11_startup_fail_closed_guards
+[PASS] O12_live_param_tamper_detection
+[PASS] IA0_inter_axis_stop_after_ch0
+[PASS] IA1_inter_axis_stop_after_ch1
+[PASS] IA2_inter_axis_stop_after_ch2
+[PASS] IA3_inter_axis_stop_after_ch3
+[PASS] IA4_inter_axis_stop_after_ch4
+[PASS] IA5_inter_axis_stop_after_ch5
+[PASS] O13_legitimate_recovery_after_stop_latch
+[PASS] S01_steady_lean_mode_switch_no_translation_glitch
+[PASS] S02_bidirectional_level_lean_in_all_4_modes
+[PASS] S03_rapid_continuous_toggling_mode_and_rc9
+[PASS] S04_rc9_mid_deadband_holds_state
+[PASS] S05_rc9_invalid_and_stop_priority
+[PASS] S06_nan_ahrs_and_motors_during_switch
+[PASS] S07_low_throttle_mode_behavior
+SUMMARY passed=26 failed=0

@@ -1,0 +1,171 @@
+--- B_air_only_tilt15_472_v18_cand2.lua
++++ B_air_only_tilt15_472_v18_cand3.lua
+@@ -1,4 +1,4 @@
+--- ISSUE-001 AIR-ONLY CAND2（純正ArduCopter 4.7.2 fb773567向け隔離検証候補・実機未承認）。旧版や他のミキサーと併用しない。
++-- ISSUE-001 AIR-ONLY CAND3（純正ArduCopter 4.7.2 fb773567向け隔離検証候補・実機未承認）。旧版や他のミキサーと併用しない。
+ -- 固定傾斜15度六発機、ArduCopter 4.7.2 fb773567、可逆AM32・空中試験専用（WATER出力無効）。
+ -- RC9 は LEAN / LEVEL 即時選択。RC10 は <=1700=STOP（LOW/MIDとも停止）、>1700=AIR。
+ -- MAIN1..6 は Script1..6、SERVO9..14 は仮想 Motor1..6。
+@@ -403,8 +403,41 @@
+   local last_air_style, last_flight_mode = nil, nil
+   local air_diag = {u = 0, requested = 0, rp = 1, yaw = 1, xy = 1}
+   local air_guard = {}
++  local air_guard_checks = {}
+   for _, name in ipairs({'MOT_SPIN_MIN', 'MOT_SPIN_MAX', 'MOT_THST_EXPO', 'MOT_BAT_VOLT_MIN', 'MOT_BAT_VOLT_MAX', 'MOT_BAT_CURR_MAX', 'ATC_ANGLE_MAX'}) do
+-    air_guard[name] = assert(param:get(name), 'AIR missing native setting')
++    local expected = assert(param:get(name), 'AIR missing native setting')
++    air_guard[name] = expected
++    local p_obj = Parameter()
++    assert(p_obj:init(name), 'AIR bind native setting failed: ' .. name)
++    air_guard_checks[#air_guard_checks + 1] = {p_obj, expected}
++  end
++  local immutable_defaults = {}
++  for _, entry in ipairs(defaults) do
++    local key = entry[1]
++    if key ~= 'STAGE' and key ~= 'TESTM' and key ~= 'CONF' and key ~= 'RLOG' then
++      immutable_defaults[#immutable_defaults + 1] = {params[key], cfg[key]}
++    end
++  end
++  local p_stage, p_testm, p_conf = params.STAGE, params.TESTM, params.CONF
++  local cfg_low, cfg_high, cfg_neu, cfg_db = {}, {}, {}, {}
++  for i = 1, 6 do
++    cfg_low[i] = cfg['LOW' .. i]
++    cfg_high[i] = cfg['HIGH' .. i]
++    cfg_neu[i] = cfg['NEU' .. i]
++    cfg_db[i] = cfg['DB' .. i]
++  end
++  local function check_live_drive_guard(sample_ms)
++    local commit_now = millis():tofloat()
++    local commit_age = commit_now - sample_ms
++    local live_armed = arming:is_armed()
++    local live_lock = motors:get_interlock()
++    local live_estop = SRV_Channels:get_emergency_stop()
++    local live_rx = rc:has_valid_input()
++    local live_sc = live_rx and rc:get_pwm(10) or nil
++    local live_sc_stop = live_rx and live_sc and live_sc >= 900 and live_sc <= 2100 and live_sc <= 1700
++    local hard_stop = (not live_armed) or (not live_lock) or live_estop or live_sc_stop
++    local stale = (not Control.finite(commit_age)) or commit_age < 0 or commit_age > COMMIT_MAX_AGE_MS
++    return stale or hard_stop, hard_stop
+   end
+   assert(air_guard.MOT_BAT_VOLT_MIN == 0 and air_guard.MOT_BAT_VOLT_MAX == 0 and air_guard.MOT_BAT_CURR_MAX == 0,
+      'AIR v05 requires audited compensation settings')
+@@ -510,13 +543,15 @@
+       attitude_gain = Control.slew(attitude_gain, gain_target, ATT_GAIN_SLEW_RATE * dt)
+     end
+     local interlocked = motors:get_interlock()
+-    local new_stage = get_param('STAGE')
+-    local commissioning_changed = armed and (new_stage ~= stage or get_param('TESTM') ~= test_motor
+-      or get_param('CONF') ~= confirmation)
++    local new_stage = p_stage:get()
++    local cur_testm = p_testm:get()
++    local cur_conf = p_conf:get()
++    local commissioning_changed = armed and (new_stage ~= stage or cur_testm ~= test_motor
++      or cur_conf ~= confirmation)
+     if not armed then
+       stage = new_stage
+-      test_motor = get_param('TESTM')
+-      confirmation = get_param('CONF')
++      test_motor = cur_testm
++      confirmation = cur_conf
+     end
+     -- 配線の不一致は再起動まで保持する。飛行中の全項目再走査は行わない。
+     if routing_ok and (not armed or not was_armed) then
+@@ -525,14 +560,13 @@
+       end
+     end
+     local config_ok = routing_ok and not commissioning_changed
+-    for name, value in pairs(air_guard) do
+-      if param:get(name) ~= value then config_ok = false end
+-    end
+-    for _, entry in ipairs(defaults) do
+-      if entry[1] ~= 'STAGE' and entry[1] ~= 'TESTM' and entry[1] ~= 'CONF' and entry[1] ~= 'RLOG'
+-        and get_param(entry[1]) ~= cfg[entry[1]] then
+-        config_ok = false
+-      end
++    for i = 1, #air_guard_checks do
++      local item = air_guard_checks[i]
++      if item[1]:get() ~= item[2] then config_ok = false end
++    end
++    for i = 1, #immutable_defaults do
++      local item = immutable_defaults[i]
++      if item[1]:get() ~= item[2] then config_ok = false end
+     end
+     local commissioned = (stage == 1 and test_motor >= 1 and test_motor <= 6
+       and test_motor % 1 == 0) or (stage == 2 and test_motor == 0 and confirmation == 47215)
+@@ -709,36 +743,23 @@
+     local outputs = {}
+     for index = 1, 6 do
+       assert(Control.finite(commands[index]), 'AW nonfinite motor command')
+-      local pwm_val = Control.pwm(commands[index], cfg['LOW' .. index], cfg['HIGH' .. index],
+-        cfg['NEU' .. index], cfg['DB' .. index])
++      local neu = cfg_neu[index]
++      local pwm_val = Control.pwm(commands[index], cfg_low[index], cfg_high[index], neu, cfg_db[index])
+       -- AIR-ONLY防御: 可逆AM32の逆転域（< NEU）を構造的に禁止する。
+-      if pwm_val < cfg['NEU' .. index] then pwm_val = cfg['NEU' .. index] end
++      if pwm_val < neu then pwm_val = neu end
+       outputs[index] = pwm_val
+-    end
+-    local function check_live_drive_guard()
+-      local commit_now = millis():tofloat()
+-      local commit_age = commit_now - now_ms
+-      local live_armed = arming:is_armed()
+-      local live_lock = motors:get_interlock()
+-      local live_estop = SRV_Channels:get_emergency_stop()
+-      local live_rx = rc:has_valid_input()
+-      local live_sc = live_rx and rc:get_pwm(10) or nil
+-      local live_sc_stop = live_rx and live_sc and live_sc >= 900 and live_sc <= 2100 and live_sc <= 1700
+-      local hard_stop = (not live_armed) or (not live_lock) or live_estop or live_sc_stop
+-      local stale = (not Control.finite(commit_age)) or commit_age < 0 or commit_age > COMMIT_MAX_AGE_MS
+-      return stale or hard_stop, hard_stop
+     end
+     -- Pre-Commit Guard: 遅延・STOP・禁止遷移を6軸書込み直前で再確認する（純正Lua単独の限界は残る）。
+     local want_drive = false
+     for index = 1, 6 do
+-      if outputs[index] ~= cfg['NEU' .. index] then want_drive = true; break end
++      if outputs[index] ~= cfg_neu[index] then want_drive = true; break end
+     end
+     local commit_stale = false
+     if want_drive then
+-      local tripped, hard_stop = check_live_drive_guard()
++      local tripped, hard_stop = check_live_drive_guard(now_ms)
+       if tripped then
+         commit_stale = true
+-        for index = 1, 6 do outputs[index] = cfg['NEU' .. index] end
++        for index = 1, 6 do outputs[index] = cfg_neu[index] end
+         if hard_stop then
+           air_fs_ready = false
+           Control.switch(state, -1, throttle, false, 0)
+@@ -754,11 +775,11 @@
+       -- Post-Write Guard: 6軸書込み直後にSTOP/遅延/禁止遷移を再点検し、跨ぎ検知時は同一周期内で全6軸を中立上書きする。
+       -- 注意: 純正4.7.2の逐次APIでは書込み中〜上書き前の400Hz tick割込み（混在/一時出力）をゼロには保証できない。
+       if want_drive and not commit_stale then
+-        local post_tripped, post_hard_stop = check_live_drive_guard()
++        local post_tripped, post_hard_stop = check_live_drive_guard(now_ms)
+         if post_tripped then
+           commit_stale = true
+           for index = 1, 6 do
+-            outputs[index] = cfg['NEU' .. index]
++            outputs[index] = cfg_neu[index]
+             SRV_Channels:set_output_pwm_chan_timeout(index - 1, outputs[index], 60)
+           end
+           if post_hard_stop then
+@@ -774,7 +795,7 @@
+     -- 地上でも、有効な STOP・AIR 離脱・禁止条件で失効するまでは許可が残る。
+     if air_on and outputs_on and not commit_stale and not air_fs_ready then
+       for i = 1, 6 do
+-        if outputs[i] > cfg['NEU' .. i] then air_fs_ready = true; break end
++        if outputs[i] > cfg_neu[i] then air_fs_ready = true; break end
+       end
+     end
+     if outputs_on and air_handover then reason = 9 end
+@@ -799,8 +820,8 @@
+     end
+     return update, air_on and 10 or 20
+   end
+-  motors:set_frame_string('Lua AW472 AIR v18 AIR-ONLY C2')
+-  notify(6, 'AW472 AIR v18 AIR-ONLY C2 ready; DECOUPLED XY')
++  motors:set_frame_string('Lua AW472 AIR v18 AIR-ONLY C3')
++  notify(6, 'AW472 AIR v18 AIR-ONLY C3 ready; DECOUPLED XY')
+   return update, 20
+ end
+ 
